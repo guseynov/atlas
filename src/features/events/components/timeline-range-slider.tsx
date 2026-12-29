@@ -1,7 +1,8 @@
 "use client";
 
-import { addDays, differenceInCalendarDays, format } from "date-fns";
+import { daysBetween, shiftDate } from "@/lib/calendar";
 import {
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -36,22 +37,30 @@ export function TimelineRangeSlider({
   isPending = false,
   onChange,
 }: TimelineRangeSliderProps) {
+  const [previous, setPrevious] = useState(value);
   const [localRange, setLocalRange] = useState(value);
+  if (previous.from !== value.from || previous.to !== value.to) {
+    setPrevious(value);
+    setLocalRange(value);
+  }
   const [datesExpanded, setDatesExpanded] = useState(false);
   const [activeHandle, setActiveHandle] = useState<"start" | "end" | null>(null);
   const sliderRef = useRef<HTMLDivElement | null>(null);
   const dragHandleRef = useRef<"start" | "end" | null>(null);
   const localRangeRef = useRef(value);
+  useLayoutEffect(() => {
+    localRangeRef.current = localRange;
+  }, [localRange]);
   const totalDays = Math.max(
     1,
-    differenceInCalendarDays(new Date(domain.to), new Date(domain.from)),
+    daysBetween(domain.from, domain.to),
   );
   const startIndex = toIndex(localRange.from, domain.from, totalDays);
   const endIndex = toIndex(localRange.to, domain.from, totalDays);
   const viewport = getTimelineViewport(domain, value);
   const viewportDays = Math.max(
     1,
-    differenceInCalendarDays(new Date(viewport.to), new Date(viewport.from)),
+    daysBetween(viewport.from, viewport.to),
   );
   const viewportStartIndex = toIndex(localRange.from, viewport.from, viewportDays);
   const viewportEndIndex = toIndex(localRange.to, viewport.from, viewportDays);
@@ -90,7 +99,7 @@ export function TimelineRangeSlider({
     { label: "30D", days: 30 },
     { label: "90D", days: 90 },
     { label: "1Y", days: 365 },
-    { label: "All", days: totalDays },
+    { label: "All", days: totalDays + 1 },
   ] as const;
 
   const applyRangeUpdate = (range: { from: string; to: string }) => {
@@ -244,7 +253,7 @@ export function TimelineRangeSlider({
   const isPresetActive = (days: number) => {
     const presetFrom = toDateFromIndex(
       domain.from,
-      Math.max(totalDays - days, 0),
+      Math.max(totalDays - days + 1, 0),
     );
 
     return localRange.from === presetFrom && localRange.to === domain.to;
@@ -263,7 +272,7 @@ export function TimelineRangeSlider({
             {formatEventRangeLabel(localRange.from, localRange.to)}
           </span>
           <Badge className="hidden px-2 py-1 sm:inline-flex">
-            {eventCount.toLocaleString()} events
+            {eventCount.toLocaleString("en-US")} events
           </Badge>
           {isPending ? <span className="text-xs text-muted-foreground">Updating</span> : null}
         </div>
@@ -277,7 +286,7 @@ export function TimelineRangeSlider({
                 aria-pressed={isPresetActive(preset.days)}
                 onClick={() =>
                   commitExplicitRange({
-                    from: toDateFromIndex(domain.from, Math.max(totalDays - preset.days, 0)),
+                    from: toDateFromIndex(domain.from, Math.max(totalDays - preset.days + 1, 0)),
                     to: domain.to,
                   })
                 }
@@ -359,7 +368,7 @@ export function TimelineRangeSlider({
             type="button"
             aria-label="Timeline start"
             aria-valuemin={0}
-            aria-valuemax={totalDays}
+            aria-valuemax={endIndex}
             aria-valuenow={startIndex}
             aria-valuetext={localRange.from}
             role="slider"
@@ -381,7 +390,7 @@ export function TimelineRangeSlider({
           <button
             type="button"
             aria-label="Timeline end"
-            aria-valuemin={0}
+            aria-valuemin={startIndex}
             aria-valuemax={totalDays}
             aria-valuenow={endIndex}
             aria-valuetext={localRange.to}
@@ -413,14 +422,14 @@ export function TimelineRangeSlider({
 
 function toIndex(value: string, domainFrom: string, totalDays: number) {
   return clampNumber(
-    differenceInCalendarDays(new Date(value), new Date(domainFrom)),
+    daysBetween(domainFrom, value),
     0,
     totalDays,
   );
 }
 
 function toDateFromIndex(domainFrom: string, index: number) {
-  return addDays(new Date(domainFrom), index).toISOString().slice(0, 10);
+  return shiftDate(domainFrom, index);
 }
 
 function clampNumber(value: number, min: number, max: number) {
@@ -439,7 +448,7 @@ export function getTimelineViewport(
 ) {
   const domainDays = Math.max(
     1,
-    differenceInCalendarDays(new Date(domain.to), new Date(domain.from)),
+    daysBetween(domain.from, domain.to),
   );
   const rangeStart = toIndex(value.from, domain.from, domainDays);
   const rangeEnd = toIndex(value.to, domain.from, domainDays);
@@ -478,13 +487,9 @@ export function getTimelineViewport(
 function formatTimelineTick(value: string, viewportDays: number) {
   const date = new Date(`${value}T00:00:00.000Z`);
 
-  if (viewportDays <= 45) {
-    return format(date, "MMM d");
-  }
-
-  if (viewportDays <= 400) {
-    return format(date, "MMM yyyy");
-  }
-
-  return format(date, "yyyy-MM");
+  if (viewportDays > 400) return value.slice(0, 7);
+  return date.toLocaleDateString("en-US", {
+    month: "short", timeZone: "UTC",
+    ...(viewportDays <= 45 ? { day: "numeric" } : { year: "numeric" }),
+  });
 }

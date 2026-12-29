@@ -14,6 +14,7 @@ enum EventStatus {
 enum SyncRunStatus {
   running
   success
+  partial
   failed
 }
 
@@ -24,29 +25,31 @@ enum SyncRunType {
 }
 
 model Event {
-  id                  String         @id
-  title               String
-  description         String?
-  link                String?
-  status              EventStatus
-  closedAt            DateTime?
-  firstObservedAt     DateTime?
-  latestObservedAt    DateTime?
-  primaryCategoryId   String?
+  id                   String      @id
+  title                String
+  description          String?
+  link                 String?
+  status               EventStatus
+  closedAt             DateTime?
+  firstObservedAt      DateTime?
+  latestObservedAt     DateTime?
+  primaryCategoryId    String?
   primaryCategoryTitle String?
-  primarySourceId     String?
-  primarySourceTitle  String?
-  primaryLongitude    Float?
-  primaryLatitude     Float?
-  searchText          String         @db.Text
-  raw                 Json
-  upstreamUpdatedAt   DateTime?
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
+  primarySourceId      String?
+  primarySourceTitle   String?
+  primaryLongitude     Float?
+  primaryLatitude      Float?
+  searchText           String      @db.Text
+  raw                  Json
+  importFingerprint    String?
+  lastCheckedAt        DateTime?
+  upstreamUpdatedAt    DateTime?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
 
   geometries EventGeometry[]
-  categories  EventCategory[]
-  sources     EventSource[]
+  categories EventCategory[]
+  sources    EventSource[]
 
   @@index([status])
   @@index([firstObservedAt])
@@ -57,7 +60,7 @@ model Event {
 }
 
 model EventGeometry {
-  id                   String   @id @default(cuid())
+  id                   String    @id @default(cuid())
   eventId              String
   observedAt           DateTime?
   geometryType         String?
@@ -86,7 +89,7 @@ model Category {
 }
 
 model Source {
-  id        String         @id
+  id        String        @id
   title     String?
   sourceUrl String?
   raw       Json?
@@ -95,35 +98,56 @@ model Source {
 
 model EventCategory {
   eventId    String
-  categoryId  String
-  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  categoryId String
+  event      Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
   @@id([eventId, categoryId])
   @@index([categoryId])
 }
 
 model EventSource {
-  eventId String
+  urls     String[] @default([])
+  eventId  String
   sourceId String
-  event    Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  source   Source @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  event    Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  source   Source   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
   @@id([eventId, sourceId])
   @@index([sourceId])
 }
 
+model SyncBatch {
+  id         String        @id @default(cuid())
+  type       SyncRunType
+  status     SyncRunStatus @default(running)
+  startedAt  DateTime      @default(now())
+  finishedAt DateTime?
+  // One unique non-null key across all workers while a job holds the lease.
+  activeKey  String?       @unique
+  expiresAt  DateTime?
+  runs       SyncRun[]
+
+  @@index([type, status, finishedAt])
+}
+
 model SyncRun {
-  id                  String        @id @default(cuid())
-  startedAt           DateTime
-  finishedAt          DateTime?
-  status              SyncRunStatus
-  type                SyncRunType
-  windowStart         DateTime?
-  windowEnd           DateTime?
+  batchId              String?
+  batch                SyncBatch?    @relation(fields: [batchId], references: [id])
+  step                 String?
+  eventsRejected       Int           @default(0)
+  id                   String        @id @default(cuid())
+  startedAt            DateTime
+  finishedAt           DateTime?
+  status               SyncRunStatus
+  type                 SyncRunType
+  windowStart          DateTime?
+  windowEnd            DateTime?
   upstreamRequestCount Int           @default(0)
-  eventsFetched       Int           @default(0)
-  eventsUpserted      Int           @default(0)
-  error               String?
-  createdAt           DateTime      @default(now())
+  eventsFetched        Int           @default(0)
+  eventsUpserted       Int           @default(0)
+  error                String?
+  createdAt            DateTime      @default(now())
+
+  @@index([batchId])
 }

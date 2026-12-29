@@ -86,12 +86,18 @@ export function formatCoordinateLabel(
 }
 
 function averageWrappedLongitude(longitudes: number[]) {
-  const wrapped = longitudes.map((longitude) => (
-    longitude < 0 ? longitude + 360 : longitude
-  ));
-  const center = (Math.min(...wrapped) + Math.max(...wrapped)) / 2;
-
-  return center > 180 ? center - 360 : center;
+  // Remove the largest gap on the circle before taking the midpoint.
+  const sorted = [...longitudes].sort((a, b) => a - b);
+  let largestGap = 0;
+  let center = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    const next = sorted[i + 1] ?? sorted[0] + 360;
+    if (next - sorted[i] > largestGap) {
+      largestGap = next - sorted[i];
+      center = (next + sorted[i] + 360) / 2;
+    }
+  }
+  return ((center + 180) % 360) - 180;
 }
 
 function formatSignedCoordinate(

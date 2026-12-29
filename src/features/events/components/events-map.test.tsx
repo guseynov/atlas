@@ -535,7 +535,7 @@ describe("EventsMap", () => {
     }
 
     vi.stubGlobal("ResizeObserver", MockResizeObserver);
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function () {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       if (this.matches("[data-testid='events-map']")) {
         return {
           x: 0,
@@ -696,7 +696,7 @@ describe("EventsMap", () => {
       expect(map.flyTo).toHaveBeenCalledWith(
         expect.objectContaining({
           center: baseEvent.primaryCoordinate,
-          essential: true,
+          essential: false,
           duration: 900,
         }),
       );

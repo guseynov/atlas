@@ -1,4 +1,4 @@
-import type { Event } from "@/lib/api/event-schemas";
+import type { EventPoint as Event } from "@/lib/api/event-schemas";
 
 export const EVENT_CATEGORY_COLORS: Record<string, string> = {
   wildfires: "#ff7a33",
@@ -27,7 +27,7 @@ type EventFeature = {
     categoryLabel: string;
     markerColor: string;
     status: Event["status"];
-    latestDate: string;
+    latestDate: string | null;
     sourceLabel: string;
     coordinateLabel: string | null;
   };

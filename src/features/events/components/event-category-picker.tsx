@@ -1,36 +1,66 @@
+import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { getEventCategoryColor } from "../event-map-utils";
 import { EventCategoryIcon } from "./event-category-icon";
 
-const CATEGORY_CHOICES = [
-  { value: "wildfires", label: "Wildfires" },
-  { value: "severeStorms", label: "Storms" },
-  { value: "floods", label: "Floods" },
-  { value: "volcanoes", label: "Volcanoes" },
-  { value: "seaLakeIce", label: "Sea & ice" },
-  { value: "drought", label: "Drought" },
-  { value: "dustHaze", label: "Dust & haze" },
-  { value: "earthquakes", label: "Quakes" },
-  { value: "landslides", label: "Landslides" },
-  { value: "manmade", label: "Human-caused" },
-] as const;
+import { eventCategoryOptions } from "@/lib/api/event-query-builder";
+
+const names: Record<string, string> = {
+  severeStorms: "Storms",
+  seaLakeIce: "Sea & ice",
+  dustHaze: "Dust & haze",
+  earthquakes: "Quakes",
+  manmade: "Human-caused",
+};
 
 export function EventCategoryPicker({
+  categories,
   value,
   onChange,
 }: {
+  categories?: Array<{ id: string; title: string }>;
   value: string;
   onChange: (category: string) => void;
 }) {
-  const selectedChoice = CATEGORY_CHOICES.find((choice) => choice.value === value);
+  const choices = (
+    categories?.length
+      ? categories.map(({ id, title }) => ({ value: id, label: title }))
+      : eventCategoryOptions.filter((option) => option.value !== "all")
+  ).map((item) => ({ ...item, label: names[item.value] ?? item.label }));
+  const selectedChoice = choices.find((choice) => choice.value === value);
+  const activeButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const button = activeButton.current;
+    const rail = button?.parentElement;
+    if (!button || !rail) return;
+    // The mobile list may be hidden when the URL is first opened.
+    const reveal = () => {
+      const bounds = rail.getBoundingClientRect();
+      const item = button.getBoundingClientRect();
+      if (item.left < bounds.left) rail.scrollLeft += item.left - bounds.left;
+      else if (item.right > bounds.right) rail.scrollLeft += item.right - bounds.right;
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(rail);
+    reveal();
+    return () => observer.disconnect();
+  }, [value]);
 
   return (
-    <section aria-labelledby="event-category-heading" className="shrink-0 border-b border-border bg-[var(--surface-strong)] px-3 py-3">
+    <section
+      aria-labelledby="event-category-heading"
+      className="shrink-0 border-b border-border bg-[var(--surface-strong)] px-3 py-3"
+    >
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <h2 id="event-category-heading" className="text-sm font-semibold text-foreground">Browse by category</h2>
+          <h2 id="event-category-heading" className="text-sm font-semibold text-foreground">
+            Browse by category
+          </h2>
           <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-            {selectedChoice ? `${selectedChoice.label} events are shown below.` : "Select one to load the event list."}
+            {selectedChoice
+              ? `${selectedChoice.label} events are shown below.`
+              : "Select one to load the event list."}
           </p>
         </div>
         {selectedChoice ? (
@@ -49,13 +79,14 @@ export function EventCategoryPicker({
         role="group"
         aria-label="Event categories"
       >
-        {CATEGORY_CHOICES.map((choice) => {
+        {choices.map((choice) => {
           const selected = choice.value === value;
           const categoryColor = getEventCategoryColor(choice.value);
 
           return (
             <button
               key={choice.value}
+              ref={selected ? activeButton : null}
               type="button"
               aria-pressed={selected}
               onClick={() => onChange(choice.value)}

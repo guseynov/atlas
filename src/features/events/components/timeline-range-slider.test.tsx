@@ -44,7 +44,7 @@ describe("TimelineRangeSlider", () => {
     const startPosition = Number.parseFloat(start.style.left);
     const endPosition = Number.parseFloat(end.style.left);
 
-    expect(start).toHaveAttribute("aria-valuetext", "2026-06-16");
+    expect(start).toHaveAttribute("aria-valuetext", "2026-06-17");
     expect(end).toHaveAttribute("aria-valuetext", "2026-07-16");
     expect(endPosition - startPosition).toBeGreaterThanOrEqual(20);
   });

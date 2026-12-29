@@ -1,16 +1,22 @@
 import { format } from "date-fns";
 import type { EventStatus } from "./api/event-schemas";
 
-export function formatEventDateTime(dateUtc: string) {
-  return format(new Date(dateUtc), "MMM d, yyyy '·' HH:mm 'UTC'");
+const utcDate = new Intl.DateTimeFormat("en-US", {
+  year: "numeric", month: "short", day: "numeric", timeZone: "UTC",
+});
+
+export function formatEventDateTime(dateUtc: string | null) {
+  if (!dateUtc) return "Unavailable";
+  const instant = new Date(dateUtc);
+  return `${utcDate.format(instant)} · ${instant.toISOString().slice(11, 16)} UTC`;
 }
 
-export function formatEventDateLocal(dateLocal: string) {
-  return format(new Date(dateLocal), "MMM d, yyyy '·' p");
+export function formatEventDateLocal(dateLocal: string | null) {
+  return dateLocal ? format(new Date(dateLocal), "MMM d, yyyy '·' p") : "Unavailable";
 }
 
-export function formatEventDateOnly(dateUtc: string) {
-  return format(new Date(dateUtc), "MMM d, yyyy");
+export function formatEventDateOnly(dateUtc: string | null) {
+  return dateUtc ? utcDate.format(new Date(dateUtc)) : "Unavailable";
 }
 
 export function formatEventRangeLabel(from: string, to: string) {

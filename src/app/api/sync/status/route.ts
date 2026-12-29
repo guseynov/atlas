@@ -1,29 +1,12 @@
-import { EventApiError } from "@/lib/api/errors";
-import { getSyncRunSummary } from "@/lib/eonet/repository";
+import { getEventSyncStatus } from "@/lib/eonet/sync-batch";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const headers = { "cache-control": "no-store" };
   try {
-    const summary = await getSyncRunSummary();
-
-    return Response.json(
-      {
-        ...summary,
-        source: "database",
-      },
-      {
-        headers: {
-          "cache-control": "no-store",
-        },
-      },
-    );
-  } catch (error) {
-    if (error instanceof EventApiError) {
-      return Response.json({ message: error.message }, { status: error.status });
-    }
-
-    return Response.json(
-      { message: "Unable to read sync status." },
-      { status: 500 },
-    );
+    return Response.json(await getEventSyncStatus(), { headers });
+  } catch {
+    return Response.json({ errorCode: "STATUS_UNAVAILABLE" }, { status: 503, headers });
   }
 }

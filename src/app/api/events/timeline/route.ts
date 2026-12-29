@@ -1,19 +1,11 @@
 import { EventApiError } from "@/lib/api/errors";
-import { parseEventSearchParams } from "@/lib/api/event-query-builder";
+import { parseEventRequest } from "@/lib/api/event-request";
 import { queryEventStoreTimeline } from "@/lib/api/event-store";
 
 export async function GET(request: Request) {
   try {
-    const url = new URL(request.url);
-    const filters = parseEventSearchParams(url.searchParams);
-    const bucket = normalizeBucket(url.searchParams.get("bucket"));
-    const buckets = await queryEventStoreTimeline({
-      from: filters.from,
-      to: filters.to,
-      status: filters.status,
-      category: filters.category,
-      bucket,
-    });
+    const { filters, bucket } = parseEventRequest(new URL(request.url).searchParams);
+    const buckets = await queryEventStoreTimeline(filters, bucket);
 
     return Response.json(
       {
@@ -36,13 +28,6 @@ export async function GET(request: Request) {
       return Response.json({ message: error.message }, { status: error.status });
     }
 
-    return Response.json(
-      { message: "Unexpected timeline data error." },
-      { status: 500 },
-    );
+    return Response.json({ message: "Unexpected timeline data error." }, { status: 500 });
   }
-}
-
-function normalizeBucket(value: string | null) {
-  return value === "week" || value === "month" ? value : "day";
 }
