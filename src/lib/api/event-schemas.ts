@@ -75,7 +75,7 @@ export const syncStatusSchema = z.object({
   lastSuccessfulSyncAt: z.string().nullable(),
   isStale: z.boolean(),
   errorCode: z.string().nullable(),
-  status: z.enum(["never", "running", "success", "failed", "partial"]),
+  status: z.enum(["never", "running", "success", "failed", "partial", "unavailable"]),
 });
 
 export const eventListPageSchema = z.object({

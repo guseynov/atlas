@@ -9,5 +9,13 @@ export default function Error({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  return <div className="mx-auto max-w-3xl px-4 py-12"><RetryState message={error.message || "Try loading this route again."} onRetry={reset} /></div>;
+  const message = error.digest
+    ? `The server couldn't load this page. Please try again in a moment. Reference ${error.digest}.`
+    : "Please try loading this page again.";
+
+  return (
+    <div className="mx-auto max-w-3xl px-4 py-12">
+      <RetryState message={message} onRetry={reset} />
+    </div>
+  );
 }

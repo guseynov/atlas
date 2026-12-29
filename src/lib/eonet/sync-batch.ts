@@ -1,5 +1,6 @@
 import type { Prisma, SyncRunType, SyncRunStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { hasMirrorMigration } from "./mirror-schema";
 
 const activeKey = "eonet";
 const leaseEnd = () => new Date(Date.now() + 5 * 60_000);
@@ -46,6 +47,15 @@ export async function withLease<T>(id: string, write: (tx: Prisma.TransactionCli
 }
 
 export async function getEventSyncStatus() {
+  if (!(await hasMirrorMigration())) {
+    return {
+      status: "unavailable" as const,
+      lastSuccessfulSyncAt: null,
+      isStale: true,
+      errorCode: "STATUS_UNAVAILABLE",
+    };
+  }
+
   const [success, latest] = await Promise.all([
     prisma.syncBatch.findFirst({
       where: { type: "incremental", status: "success" },

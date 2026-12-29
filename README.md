@@ -48,6 +48,8 @@ List, points and timeline support `from` and `to` as inclusive UTC dates (2018 o
 
 ## Release and recovery
 
+If Explore fails after deploying the mirror changes, check `npx prisma migrate status` in the release environment with the target `DATABASE_URL`. The original schema lacks `SyncBatch` and `EventSource.urls`. Until the migrations below run, Explore can read existing records and their original source links, but sync is unavailable. The status endpoint returns 503 and the list marks freshness as unknown. Applying the migrations restores normal reads without a restart.
+
 1. Set `DATABASE_URL` for both Preview and Production in Vercel. Use separate values for each environment to isolate their data. If you share a value, both deployments access the same database. The build runs without automatic migrations.
 2. Back up the target database, pause older importers and run `npm run db:deploy` with `DATABASE_URL` pointing to that target in a trusted release job. Both new migrations preserve the old provider column and reconstruct per-event URL arrays from `Event.raw.sources`, including missing associations.
 3. Run `npm run db:verify-sources` before switching readers. Review `missing` for records without usable raw URLs. `mismatched` indicates different source/link sets and returns a nonzero exit code. Recover affected raw data from EONET before proceeding. Never use a provider's shared URL as a replacement.
@@ -85,5 +87,7 @@ ATLAS_TEST_DATABASE_URL="$E2E_DB" npm run test:e2e
 ```
 
 Playwright starts a production server on port 3100, seeds 1,001 records and intercepts third-party tiles. It uses Chromium in Asia/Tbilisi against a UTC server. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` only for a custom browser. The [verification workflow](.github/workflows/verify.yml) uses a separate PostgreSQL service.
+
+The workflow also runs `tests/pre-migration.test.ts` against a disposable `atlas_legacy` database with just the initial migration to exercise reads during a rolling upgrade.
 
 See the [original project audit](docs/audit/2026-12-29/README.md) and [implementation checks](docs/audit/2026-12-29/implementation.md).

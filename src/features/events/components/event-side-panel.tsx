@@ -241,9 +241,13 @@ export function EventSidePanel({
 
       {summary && (
         <div role="status" className="space-y-1 border-b border-border px-3 py-2 text-xs text-muted-foreground">
-          <p>{summary.sync.lastSuccessfulSyncAt
-            ? `Updated ${formatEventDateTime(summary.sync.lastSuccessfulSyncAt)}`
-            : "No complete update yet"}</p>
+          <p>
+            {summary.sync.status === "unavailable"
+              ? "Update time unavailable"
+              : summary.sync.lastSuccessfulSyncAt
+                ? `Updated ${formatEventDateTime(summary.sync.lastSuccessfulSyncAt)}`
+                : "No complete update yet"}
+          </p>
           {(summary.sync.isStale || summary.sync.errorCode) && (
             <p className="text-amber-300">Data may be incomplete or out of date.</p>
           )}

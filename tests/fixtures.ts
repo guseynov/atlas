@@ -24,7 +24,7 @@ export function fixture(index: number, observations = 1): EonetEventRaw {
 
 // Require an explicit disposable database. Never derive a test target from
 // the application URL. Also check the connected server before any writes.
-export async function testDatabase(name: "atlas_test" | "atlas_e2e") {
+export async function testDatabase(name: "atlas_test" | "atlas_e2e" | "atlas_legacy") {
   const target = process.env.ATLAS_TEST_DATABASE_URL;
   if (!target) throw new Error("ATLAS_TEST_DATABASE_URL is required.");
   const url = new URL(target);

@@ -4,7 +4,9 @@ import { shiftDate } from "@/lib/calendar";
 import { EVENT_PAGE_SIZE, type EventListQueryParams } from "@/lib/api/event-query-builder";
 import { eventSchema, type EventListPage, type EventPoint } from "@/lib/api/event-schemas";
 import { formatCoordinateLabel } from "./geometry";
+import { hasMirrorMigration } from "./mirror-schema";
 import { getEventSyncStatus } from "./sync-batch";
+import { upstreamEvent } from "./validation";
 
 export function queryCategories() {
   return prisma.category.findMany({ select: { id: true, title: true }, orderBy: { title: "asc" } });
@@ -139,37 +141,54 @@ export async function queryEventRepositoryTimeline(
   `;
 }
 
+// Before EventSource.urls exists, only the event's own raw record can
+// identify the correct report. The provider's shared URL may belong to another event.
+function sourcesFromRaw(raw: Prisma.JsonValue) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Array.isArray(raw.sources)) return [];
+  return raw.sources.flatMap((item) => {
+    const parsed = upstreamEvent.shape.sources.element.safeParse(item);
+    if (!parsed.success) return [];
+    const { id, title, url } = parsed.data;
+    return [{ id, title, url }];
+  });
+}
+
 export async function queryEventRepositoryById(id: string) {
-  const event = await prisma.event.findUnique({
-    where: { id },
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      status: true,
-      closedAt: true,
-      primaryCategoryId: true,
-      primaryCategoryTitle: true,
-      primarySourceId: true,
-      primarySourceTitle: true,
-      categories: { select: { category: { select: { id: true, title: true, description: true } } } },
-      sources: {
-        select: { urls: true, source: { select: { id: true, title: true } } },
-        orderBy: { sourceId: "asc" },
-      },
-      geometries: {
-        orderBy: [{ observedAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
-        select: {
-          observedAt: true,
-          geometryType: true,
-          longitude: true,
-          latitude: true,
-          magnitudeValue: true,
-          magnitudeUnit: true,
-        },
+  const select = {
+    id: true,
+    title: true,
+    description: true,
+    status: true,
+    closedAt: true,
+    primaryCategoryId: true,
+    primaryCategoryTitle: true,
+    primarySourceId: true,
+    primarySourceTitle: true,
+    categories: { select: { category: { select: { id: true, title: true, description: true } } } },
+    geometries: {
+      orderBy: [{ observedAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+      select: {
+        observedAt: true,
+        geometryType: true,
+        longitude: true,
+        latitude: true,
+        magnitudeValue: true,
+        magnitudeUnit: true,
       },
     },
-  });
+  } satisfies Prisma.EventSelect;
+  const event = (await hasMirrorMigration())
+    ? await prisma.event.findUnique({
+        where: { id },
+        select: {
+          ...select,
+          sources: {
+            select: { urls: true, source: { select: { id: true, title: true } } },
+            orderBy: { sourceId: "asc" },
+          },
+        },
+      })
+    : await prisma.event.findUnique({ where: { id }, select: { ...select, raw: true } });
   if (!event) return null;
   const geometries = event.geometries.map((g) => {
     const coordinates = g.longitude !== null && g.latitude !== null ? [g.longitude, g.latitude] : null;
@@ -193,10 +212,12 @@ export async function queryEventRepositoryById(id: string) {
     status: event.status,
     closedAt: event.closedAt?.toISOString() ?? null,
     categories: event.categories.map(({ category }) => category),
-    sources: event.sources.flatMap(({ source, urls }) => {
-      const valid = urls.filter((url) => /^https?:\/\//i.test(url) && URL.canParse(url));
-      return (valid.length ? valid : [null]).map((url) => ({ ...source, url }));
-    }),
+    sources: "raw" in event
+      ? sourcesFromRaw(event.raw)
+      : event.sources.flatMap(({ source, urls }) => {
+          const valid = urls.filter((url) => /^https?:\/\//i.test(url) && URL.canParse(url));
+          return (valid.length ? valid : [null]).map((url) => ({ ...source, url }));
+        }),
     geometries,
     latestDate: latest?.date ?? null,
     latestGeometry: latest,
