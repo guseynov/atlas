@@ -48,8 +48,8 @@ List, points and timeline support `from` and `to` as inclusive UTC dates (2018 o
 
 ## Release and recovery
 
-1. Set `DATABASE_URL` for production. Scope `PREVIEW_DATABASE_URL` to Vercel previews and provision a separate database with separate credentials. Preview never falls back to production. The build runs without automatic migrations.
-2. Back up the target database, pause older importers and run `npm run db:deploy` against that target in a trusted release job. For preview use `VERCEL_ENV=preview`. Both new migrations preserve the old provider column and reconstruct per-event URL arrays from `Event.raw.sources`, including missing associations.
+1. Set `DATABASE_URL` for both Preview and Production in Vercel. Use separate values for each environment to isolate their data. If you share a value, both deployments access the same database. The build runs without automatic migrations.
+2. Back up the target database, pause older importers and run `npm run db:deploy` with `DATABASE_URL` pointing to that target in a trusted release job. Both new migrations preserve the old provider column and reconstruct per-event URL arrays from `Event.raw.sources`, including missing associations.
 3. Run `npm run db:verify-sources` before switching readers. Review `missing` for records without usable raw URLs. `mismatched` indicates different source/link sets and returns a nonzero exit code. Recover affected raw data from EONET before proceeding. Never use a provider's shared URL as a replacement.
 4. Build and deploy with `npm run build`. Reimport history to refresh derived coordinates on older records, then run incremental sync and verify sources and freshness again. Schedule the backfill outside the cron window.
 5. Set a long, random, server-only `CRON_SECRET` for [Vercel Cron](https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs). The schedule in [vercel.json](vercel.json) is daily at 02:00 UTC. A missing secret disables HTTP sync. Keep it out of URLs and client variables. Use a server-side scheduler that sends `Authorization: Bearer <CRON_SECRET>`. Monitor non-2xx responses and stale data.

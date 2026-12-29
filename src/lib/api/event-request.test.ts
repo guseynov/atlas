@@ -3,6 +3,7 @@ import { parseEventRequest } from "./event-request";
 import { formatEventDateTime, formatEventDateOnly } from "../formatters";
 import { createDefaultEventFilters } from "./event-query-builder";
 import { daysBetween } from "../calendar";
+import { databaseUrl } from "../database-url";
 
 describe("request validation", () => {
   it.each([
@@ -63,20 +64,16 @@ describe("cron authorization", () => {
 
 describe("deployment database selection", () => {
   afterEach(() => vi.unstubAllEnvs());
-  it("requires a separate preview database and never falls back to production", async () => {
-    const { databaseUrl } = await import("../database-url");
-    const production = "postgresql://localhost/production";
-    vi.stubEnv("DATABASE_URL", production);
-    vi.stubEnv("VERCEL_ENV", "preview");
-    vi.stubEnv("PREVIEW_DATABASE_URL", "");
-    expect(databaseUrl).toThrow(/PREVIEW_DATABASE_URL/);
-    vi.stubEnv("PREVIEW_DATABASE_URL", production);
-    expect(databaseUrl).toThrow(/separate database/);
-    vi.stubEnv("PREVIEW_DATABASE_URL", "postgresql://localhost/preview");
-    expect(databaseUrl()).toBe("postgresql://localhost/preview");
-    vi.stubEnv("VERCEL_ENV", "production");
-    expect(databaseUrl()).toBe(production);
-    vi.stubEnv("DATABASE_URL", "");
-    expect(databaseUrl).toThrow(/DATABASE_URL/);
+
+  it.each(["preview", "production", "development"])("uses DATABASE_URL in %s", (environment) => {
+    const url = `postgresql://localhost/${environment}`;
+    vi.stubEnv("VERCEL_ENV", environment);
+    vi.stubEnv("DATABASE_URL", ` ${url} `);
+    expect(databaseUrl()).toBe(url);
+  });
+
+  it.each([undefined, "  ", "https://localhost/db", "postgresql://["])("rejects invalid DATABASE_URL %s", (value) => {
+    vi.stubEnv("DATABASE_URL", value);
+    expect(databaseUrl).toThrow("Set DATABASE_URL to a PostgreSQL connection string.");
   });
 });
