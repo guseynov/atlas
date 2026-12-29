@@ -1,5 +1,5 @@
 import type { FavoriteEvent } from "@/lib/api/event-schemas";
-import { favoriteEventSchema } from "@/lib/api/event-schemas";
+import { readSelection, writeSelection } from "@/lib/selection-storage";
 
 export const FAVORITES_STORAGE_KEY = "eonet-explorer:favorites";
 
@@ -50,33 +50,9 @@ export function favoritesReducer(
 }
 
 export function readFavoritesFromStorage() {
-  if (typeof window === "undefined") {
-    return [];
-  }
-
-  const rawValue = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
-
-  if (!rawValue) {
-    return [];
-  }
-
-  try {
-    const parsed = JSON.parse(rawValue) as unknown;
-    return Array.isArray(parsed)
-      ? parsed.flatMap((item) => {
-          const result = favoriteEventSchema.safeParse(item);
-          return result.success ? [result.data] : [];
-        })
-      : [];
-  } catch {
-    return [];
-  }
+  return readSelection(FAVORITES_STORAGE_KEY);
 }
 
 export function writeFavoritesToStorage(items: FavoriteEvent[]) {
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(items));
+  writeSelection(FAVORITES_STORAGE_KEY, items);
 }

@@ -1,11 +1,17 @@
 import { loadEnvConfig } from "@next/env";
-import { syncRecentEvents } from "@/lib/eonet/sync-service";
 
-loadEnvConfig(process.cwd());
+loadEnvConfig(process.cwd(), process.env.NODE_ENV === "development");
 
 async function main() {
-  const summary = await syncRecentEvents();
-  console.log(JSON.stringify(summary, null, 2));
+  const { syncBackfill, syncRecentEvents } = await import("../src/lib/eonet/sync-service");
+  const { prisma } = await import("../src/lib/db");
+  try {
+    const result = await (process.argv.includes("--backfill") ? syncBackfill() : syncRecentEvents());
+    console.log(JSON.stringify(result, null, 2));
+    if (result.status !== "success") process.exitCode = 1;
+  } finally {
+    await prisma.$disconnect();
+  }
 }
 
 main().catch((error) => {

@@ -1,14 +1,11 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, List, Map } from "lucide-react";
-import type { EventListPage } from "@/lib/api/event-schemas";
-import { fetchEventsPage } from "@/lib/api/event-client";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { CalendarDays, List, Map as MapIcon } from "lucide-react";
+import type { EventListPage, EventPoint } from "@/lib/api/event-schemas";
+import { fetchEventsPage, fetchRemainingPoints } from "@/lib/api/event-client";
 import { getTimelineDomain, type EventListQueryParams } from "@/lib/api/event-query-builder";
-import {
-  filterVisibleRangeEvents,
-} from "@/lib/api/event-data-utils";
 import { RetryState } from "@/components/retry-state";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -20,20 +17,29 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { EventsMap } from "./events-map";
+import { LazyEventsMap, MapBoundary } from "./map-boundary";
 import { EventSidePanel } from "./event-side-panel";
 import { TimelineRangeSlider } from "./timeline-range-slider";
 import { useEventFilters } from "../use-event-filters";
 
-type EventsExplorerProps = {
-  initialData: EventListPage;
-  initialRangeFilters: EventListQueryParams;
+type PointBatch = {
+  results: EventPoint[];
+  nextOffset: number | null;
+  count?: number;
+  summary?: EventListPage["summary"];
 };
 
-export function EventsExplorer({
-  initialData,
-  initialRangeFilters,
-}: EventsExplorerProps) {
+function firstBatch(page: EventListPage): PointBatch {
+  return { ...page, nextOffset: page.nextPage ? page.results.length : null };
+}
+
+type EventsExplorerProps = {
+  initialData: EventListPage;
+  categories: Array<{ id: string; title: string }>;
+  initialFilters: EventListQueryParams;
+};
+
+export function EventsExplorer({ initialData, initialFilters, categories }: EventsExplorerProps) {
   const { filters, setFilters, resetFilters } = useEventFilters();
   const [mobileView, setMobileView] = useState<"map" | "list">("map");
   const [focusRequest, setFocusRequest] = useState<{
@@ -45,7 +51,6 @@ export function EventsExplorer({
     scopeToken: symbol;
     eventIds: string[];
   } | null>(null);
-  const [isSyncingData, setIsSyncingData] = useState(false);
   const timelineDomain = useMemo(() => {
     const domain = getTimelineDomain();
 
@@ -54,121 +59,83 @@ export function EventsExplorer({
       to: domain.max,
     };
   }, []);
-  const rangeFilters = useMemo(
-    () => ({
-      ...filters,
-      search: "",
-      sort: "newest" as const,
-    }),
-    [filters],
-  );
-  const currentRangeKey = [
-    rangeFilters.status,
-    rangeFilters.category,
-    rangeFilters.from,
-    rangeFilters.to,
-  ].join(":");
-  const initialRangeKey = [
-    initialRangeFilters.status,
-    initialRangeFilters.category,
-    initialRangeFilters.from,
-    initialRangeFilters.to,
-  ].join(":");
-  const rangeQuery = useQuery({
-    queryKey: [
-      "events-range",
-      rangeFilters.status,
-      rangeFilters.category,
-      rangeFilters.from,
-      rangeFilters.to,
-    ],
-    queryFn: () => fetchEventsPage(rangeFilters, 1),
-    initialData: currentRangeKey === initialRangeKey ? initialData : undefined,
-    placeholderData: (previousData) => previousData,
+  const rangeQuery = useInfiniteQuery({
+    queryKey: ["event-points", filters],
+    queryFn: async ({ pageParam, signal }): Promise<PointBatch> =>
+      pageParam === 0
+        ? firstBatch(await fetchEventsPage(filters, 1, signal))
+        : fetchRemainingPoints(filters, pageParam, signal),
+    initialPageParam: 0,
+    getNextPageParam: (page) => page.nextOffset,
+    initialData:
+      JSON.stringify(filters) === JSON.stringify(initialFilters)
+        ? { pages: [firstBatch(initialData)], pageParams: [0] }
+        : undefined,
     staleTime: 300_000,
-    gcTime: 900_000,
-    refetchOnWindowFocus: false,
-    retry: 1,
+    gcTime: 300_000,
   });
+  const { fetchNextPage, hasNextPage, isFetching, isError } = rangeQuery;
+  // Complete the point set even when the user never scrolls the list.
+  useEffect(() => {
+    if (hasNextPage && !isFetching && !isError) void fetchNextPage();
+  }, [fetchNextPage, hasNextPage, isFetching, isError]);
 
-  const visibleSourceEvents = useMemo(
-    () => rangeQuery.data?.results ?? initialData.results ?? [],
-    [initialData.results, rangeQuery.data],
-  );
-  const events = useMemo(
-    () => filterVisibleRangeEvents(visibleSourceEvents, filters),
-    [filters, visibleSourceEvents],
-  );
-  const mapScopeToken = useMemo(
-    () => Symbol([
-      filters.status,
-      filters.category,
-      filters.from,
-      filters.to,
-      filters.search,
-    ].join(":")),
-    [
-      filters.status,
-      filters.category,
-      filters.from,
-      filters.to,
-      filters.search,
-    ],
-  );
+  const page = rangeQuery.data?.pages[0];
+  const events = useMemo(() => {
+    const byId = new Map(
+      rangeQuery.data?.pages.flatMap((part) => part.results.map((event) => [event.id, event] as const)),
+    );
+    return Array.from(byId.values());
+  }, [rangeQuery.data]);
+  const loading = isFetching || (hasNextPage && !isError);
+  const mapScopeToken = useMemo(() => Symbol(JSON.stringify(filters)), [filters]);
   const activeFocusRequest = useMemo(
-    () => focusRequest?.scopeToken === mapScopeToken
-      ? { id: focusRequest.id, token: focusRequest.token }
-      : null,
+    () =>
+      focusRequest?.scopeToken === mapScopeToken
+        ? { id: focusRequest.id, token: focusRequest.token }
+        : null,
     [focusRequest, mapScopeToken],
   );
-  const totalFilteredEvents = rangeQuery.isPlaceholderData
-    ? events.length
-    : rangeQuery.data?.count ?? visibleSourceEvents.length;
-  const mirrorEventCount =
-    rangeQuery.data?.summary?.mirrorCount
-    ?? initialData.summary?.mirrorCount
-    ?? 0;
+  const totalFilteredEvents = page?.count ?? 0;
+  const mirrorEventCount = page?.summary?.mirrorCount ?? 0;
   const activeSelectedEventId = useMemo(
     () =>
-      activeFocusRequest
-      && events.some((event) => event.id === activeFocusRequest.id)
+      activeFocusRequest && events.some((event) => event.id === activeFocusRequest.id)
         ? activeFocusRequest.id
         : null,
     [activeFocusRequest, events],
   );
-  const searchedAreaEventIds = searchedArea?.scopeToken === mapScopeToken
-    ? searchedArea.eventIds
-    : null;
+  const searchedAreaEventIds = searchedArea?.scopeToken === mapScopeToken ? searchedArea.eventIds : null;
   const searchedAreaEventIdSet = useMemo(
-    () => searchedAreaEventIds ? new Set(searchedAreaEventIds) : null,
+    () => (searchedAreaEventIds ? new Set(searchedAreaEventIds) : null),
     [searchedAreaEventIds],
   );
   const eventsInSearchedArea = useMemo(
-    () => searchedAreaEventIdSet
-      ? events.filter((event) => searchedAreaEventIdSet.has(event.id))
-      : events,
+    () =>
+      searchedAreaEventIdSet ? events.filter((event) => searchedAreaEventIdSet.has(event.id)) : events,
     [events, searchedAreaEventIdSet],
   );
-  const handleSearchArea = useCallback((eventIds: string[]) => {
-    setSearchedArea((previousArea) => {
-      if (
-        previousArea?.scopeToken === mapScopeToken
-        && previousArea.eventIds.length === eventIds.length
-        && previousArea.eventIds.every((id, index) => id === eventIds[index])
-      ) {
-        return previousArea;
-      }
+  const handleSearchArea = useCallback(
+    (eventIds: string[]) => {
+      setSearchedArea((previousArea) => {
+        if (
+          previousArea?.scopeToken === mapScopeToken &&
+          previousArea.eventIds.length === eventIds.length &&
+          previousArea.eventIds.every((id, index) => id === eventIds[index])
+        ) {
+          return previousArea;
+        }
 
-      return {
-        scopeToken: mapScopeToken,
-        eventIds,
-      };
-    });
-  }, [mapScopeToken]);
+        return {
+          scopeToken: mapScopeToken,
+          eventIds,
+        };
+      });
+    },
+    [mapScopeToken],
+  );
 
-  const handleTimelineChange = (
-    range: Pick<EventListQueryParams, "from" | "to">,
-  ) => {
+  const handleTimelineChange = (range: Pick<EventListQueryParams, "from" | "to">) => {
     setFilters(range);
   };
 
@@ -185,31 +152,6 @@ export function EventsExplorer({
     setMobileView("map");
   };
 
-  const handleSyncData = async () => {
-    if (isSyncingData) {
-      return;
-    }
-
-    setIsSyncingData(true);
-
-    try {
-      const response = await fetch("/api/events/sync", {
-        method: "POST",
-        headers: {
-          accept: "application/json",
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error(`Sync failed with status ${response.status}.`);
-      }
-
-      window.location.reload();
-    } finally {
-      setIsSyncingData(false);
-    }
-  };
-
   if (rangeQuery.error && !rangeQuery.data) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16">
@@ -223,32 +165,47 @@ export function EventsExplorer({
 
   return (
     <section className="relative h-[calc(100dvh-3.5rem)] overflow-hidden bg-background">
-      <div className="absolute inset-0 lg:right-[25rem]">
-        <EventsMap
-          events={events}
-          selectedEventId={activeSelectedEventId}
-          focusRequest={activeFocusRequest}
-          fitScopeToken={mapScopeToken}
-          isLoading={rangeQuery.isFetching}
-          onSelectEvent={selectAndCenterEvent}
-          onSearchArea={handleSearchArea}
-        />
+      <h1 className="sr-only">Explore Earth events</h1>
+      <div
+        className={cn(
+          "absolute inset-0 lg:right-[25rem]",
+          mobileView === "list" && "invisible lg:visible",
+        )}
+      >
+        <MapBoundary>
+          <LazyEventsMap
+            events={events}
+            selectedEventId={activeSelectedEventId}
+            focusRequest={activeFocusRequest}
+            fitScopeToken={mapScopeToken}
+            isLoading={loading}
+            onSelectEvent={selectAndCenterEvent}
+            onSearchArea={handleSearchArea}
+          />
+        </MapBoundary>
       </div>
+      {rangeQuery.isFetchNextPageError && (
+        <Button
+          className="absolute top-3 left-1/2 z-30 -translate-x-1/2"
+          onClick={() => void fetchNextPage()}
+        >
+          Incomplete results · Retry
+        </Button>
+      )}
 
       <div className="absolute bottom-4 left-[var(--map-overlay-gutter)] right-[26rem] z-20 hidden lg:block">
         <TimelineRangeSlider
-          key={`${filters.from}:${filters.to}`}
           domain={timelineDomain}
           value={{ from: filters.from, to: filters.to }}
           eventCount={totalFilteredEvents}
-          isPending={rangeQuery.isFetching && !rangeQuery.data}
+          isPending={loading}
           onChange={handleTimelineChange}
         />
       </div>
 
       <div
         className={cn(
-          "absolute inset-0 z-20 bg-[var(--panel)] lg:left-auto lg:w-[25rem] lg:border-l lg:border-border",
+          "absolute inset-x-0 top-0 bottom-[calc(4rem_+_env(safe-area-inset-bottom))] z-20 bg-[var(--panel)] lg:bottom-0 lg:left-auto lg:w-[25rem] lg:border-l lg:border-border",
           mobileView === "list" ? "block" : "hidden lg:block",
         )}
       >
@@ -258,13 +215,14 @@ export function EventsExplorer({
           totalCount={totalFilteredEvents}
           mirrorCount={mirrorEventCount}
           selectedEventId={activeSelectedEventId}
-          isLoading={rangeQuery.isFetching && !rangeQuery.data}
-          isSyncing={isSyncingData}
+          isLoading={!page && isFetching}
+          categories={categories}
+          summary={page?.summary}
+          onClearArea={() => setSearchedArea(null)}
           isMapAreaFiltered={searchedAreaEventIds !== null}
           onChangeFilters={setFilters}
           onResetFilters={resetFilters}
           onViewOnMap={handleViewOnMap}
-          onSyncData={handleSyncData}
         />
       </div>
 
@@ -276,7 +234,7 @@ export function EventsExplorer({
           aria-pressed={mobileView === "map"}
           onClick={() => setMobileView("map")}
         >
-          <Map className="size-4" />
+          <MapIcon className="size-4" />
           Map
         </Button>
         <Button
@@ -289,7 +247,9 @@ export function EventsExplorer({
           <List className="size-4" />
           List
           <span className="tabular-nums">
-            {eventsInSearchedArea.length.toLocaleString()}
+            {(searchedAreaEventIds ? eventsInSearchedArea.length : totalFilteredEvents).toLocaleString(
+              "en-US",
+            )}
           </span>
         </Button>
         <Sheet>
@@ -299,19 +259,19 @@ export function EventsExplorer({
               Time
             </Button>
           </SheetTrigger>
-          <SheetContent side="bottom" className="gap-3 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <SheetContent
+            side="bottom"
+            className="gap-3 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          >
             <SheetHeader className="px-1 pr-10">
               <SheetTitle>Choose a date range</SheetTitle>
-              <SheetDescription>
-                The map and results update when the range changes.
-              </SheetDescription>
+              <SheetDescription>The map and results update when the range changes.</SheetDescription>
             </SheetHeader>
             <TimelineRangeSlider
-              key={`mobile:${filters.from}:${filters.to}`}
               domain={timelineDomain}
               value={{ from: filters.from, to: filters.to }}
               eventCount={totalFilteredEvents}
-              isPending={rangeQuery.isFetching && !rangeQuery.data}
+              isPending={loading}
               onChange={handleTimelineChange}
             />
           </SheetContent>

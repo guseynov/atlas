@@ -18,14 +18,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { Event, EventListPage } from "@/lib/api/event-schemas";
+import type { EventPoint as Event, EventListPage } from "@/lib/api/event-schemas";
 import {
   eventSortOptions,
   EventStatusFilter,
   getEventSortLabel,
   type EventListQueryParams,
 } from "@/lib/api/event-query-builder";
-import { formatEventDateOnly } from "@/lib/formatters";
+import { formatEventDateOnly, formatEventDateTime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { getEventSourceDisplayName } from "../event-display";
 import { getEventCategoryColor } from "../event-map-utils";
@@ -40,12 +40,13 @@ type EventSidePanelProps = {
   mirrorCount: number;
   selectedEventId: string | null;
   isLoading?: boolean;
-  isSyncing?: boolean;
+  categories?: Array<{ id: string; title: string }>;
+  summary?: EventListPage["summary"];
+  onClearArea?: () => void;
   isMapAreaFiltered?: boolean;
   onChangeFilters: (updates: Partial<EventListQueryParams>) => void;
   onResetFilters: () => void;
   onViewOnMap: (id: string) => void;
-  onSyncData?: () => Promise<void> | void;
 };
 
 export function EventSidePanel({
@@ -55,12 +56,13 @@ export function EventSidePanel({
   mirrorCount,
   selectedEventId,
   isLoading = false,
-  isSyncing = false,
+  categories,
+  summary,
+  onClearArea,
   isMapAreaFiltered = false,
   onChangeFilters,
   onResetFilters,
   onViewOnMap,
-  onSyncData,
 }: EventSidePanelProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const listRef = useListRef(null);
@@ -122,6 +124,7 @@ export function EventSidePanel({
       className="flex h-full min-h-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-[var(--panel)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <EventCategoryPicker
+        categories={categories}
         value={filters.category}
         onChange={(category) => onChangeFilters({ category, search: "" })}
       />
@@ -130,7 +133,6 @@ export function EventSidePanel({
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <EventSearchField
-            key={filters.search}
             initialValue={filters.search}
             onCommit={(search) => onChangeFilters({ search })}
             className="pl-9"
@@ -146,12 +148,12 @@ export function EventSidePanel({
             {categorySelected ? (
               <>
                 <span className="font-semibold">
-                  {events.length.toLocaleString()}
+                  {events.length.toLocaleString("en-US")}
                 </span>
                 <span className="text-muted-foreground">
                   {isMapAreaFiltered
-                    ? ` in area · ${totalCount.toLocaleString()} total`
-                    : ` of ${totalCount.toLocaleString()} events`}
+                    ? ` in area · ${totalCount.toLocaleString("en-US")} total`
+                    : ` of ${totalCount.toLocaleString("en-US")} events`}
                 </span>
               </>
             ) : (
@@ -170,13 +172,12 @@ export function EventSidePanel({
           >
             <SelectTrigger
               aria-label="Sort events"
-              className="h-9 w-[9.75rem] text-xs"
+              className="h-9 w-[9.25rem] shrink-0 !text-xs"
             >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {eventSortOptions
-                .filter((option) => option !== "severity")
                 .map((option) => (
                   <SelectItem key={option} value={option}>
                     {getEventSortLabel(option)}
@@ -191,6 +192,7 @@ export function EventSidePanel({
                 type="button"
                 variant="secondary"
                 size="sm"
+                aria-label="Filters"
                 className="relative"
               >
                 <SlidersHorizontal className="size-4" />
@@ -231,14 +233,26 @@ export function EventSidePanel({
               <EventFilters
                 filters={filters}
                 onChange={onChangeFilters}
-                showQueryControls={false}
-                showCategory={false}
               />
             </PopoverContent>
           </Popover>
         </div>
       </div>
 
+      {summary && (
+        <div role="status" className="space-y-1 border-b border-border px-3 py-2 text-xs text-muted-foreground">
+          <p>{summary.sync.lastSuccessfulSyncAt
+            ? `Updated ${formatEventDateTime(summary.sync.lastSuccessfulSyncAt)}`
+            : "No complete update yet"}</p>
+          {(summary.sync.isStale || summary.sync.errorCode) && (
+            <p className="text-amber-300">Data may be incomplete or out of date.</p>
+          )}
+          {summary.withoutCoordinates > 0 && <p>{summary.withoutCoordinates} events without map coordinates</p>}
+        </div>
+      )}
+      {isMapAreaFiltered && onClearArea && (
+        <Button type="button" variant="ghost" size="sm" onClick={onClearArea}>Clear map area</Button>
+      )}
       <div className="min-h-64 flex-1 shrink-0">
         {!categorySelected ? (
           <CategorySelectionPrompt />
@@ -246,26 +260,18 @@ export function EventSidePanel({
           <ResultsSkeleton />
         ) : events.length === 0 ? (
           <EmptyState
-            title="No events in this area"
+            title={isMapAreaFiltered ? "No events in this area" : filters.search ? "No search results" : "No events found"}
             description={
               mirrorCount === 0
-                ? "The local event mirror is empty. Sync it once to load the map and timeline."
+                ? "No events have been imported yet. Please check again after the next update."
+                : filters.search && !isMapAreaFiltered
+                  ? "Try a different search or clear the search field."
                 : hasEventsOutsideSearchedArea
                   ? "No events are in the searched map area. Move the map, then choose Search in this area."
                   : "No mirrored events match this category, status, and date range. Try a wider date range or reset the filters."
             }
             action={
-              mirrorCount === 0 ? (
-                onSyncData ? (
-                  <Button
-                    type="button"
-                    disabled={isSyncing}
-                    onClick={() => void onSyncData()}
-                  >
-                    {isSyncing ? "Syncing events" : "Sync event data"}
-                  </Button>
-                ) : undefined
-              ) : hasEventsOutsideSearchedArea ? undefined : (
+              mirrorCount === 0 || hasEventsOutsideSearchedArea ? undefined : (
                 <Button
                   type="button"
                   variant="secondary"
@@ -325,10 +331,10 @@ function EventResultRow({
       >
         <button
           type="button"
-          aria-label={`Select ${event.title}`}
+          disabled={!event.primaryCoordinate}
           aria-pressed={selected}
           onClick={() => onSelectEvent(event.id)}
-          className="flex min-w-0 flex-1 items-center gap-3 self-stretch text-left focus-visible:outline-none"
+          className="flex min-w-0 flex-1 items-center gap-3 self-stretch text-left focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span
             className="flex size-9 shrink-0 items-center justify-center rounded-md"
@@ -344,11 +350,11 @@ function EventResultRow({
           </span>
           <span className="min-w-0 flex-1">
             <span className="line-clamp-2 text-sm font-semibold leading-5 text-foreground">
-              {event.title}
+              <span className="sr-only">Select</span>{" "}{event.title}
             </span>
-            <span className="mt-1 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+            <span aria-hidden="true" className="mt-1 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
               <time
-                dateTime={event.latestDate}
+                dateTime={event.latestDate ?? undefined}
                 className="shrink-0 whitespace-nowrap tabular-nums"
               >
                 {formatEventDateOnly(event.latestDate)}
@@ -366,6 +372,7 @@ function EventResultRow({
           </span>
         </button>
         <Link
+          prefetch={false}
           href={`/events/${encodeURIComponent(event.id)}`}
           aria-label={`View details for ${event.title}`}
           title="View event details"

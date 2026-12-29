@@ -1,6 +1,5 @@
 import {
-  buildEonetQueryParams,
-  createBaseEventFilters,
+  stringifyEventSearchParams,
   createDefaultEventFilters,
   getTimelineDomain,
   normalizeEventDateRange,
@@ -51,39 +50,12 @@ describe("event query builder", () => {
     });
   });
 
-  it("builds a full-domain base filter set for cached timeline data", () => {
-    expect(
-      createBaseEventFilters(
-        {
-          status: "closed",
-          category: "wildfires",
-        },
-        now,
-      ),
-    ).toEqual({
-      status: "closed",
-      category: "wildfires",
-      from: "2018-01-01",
-      to: "2026-07-06",
-      sort: "newest",
-      search: "",
-    });
-  });
-
-  it("builds EONET params from event filters", () => {
-    const params = buildEonetQueryParams({
-      status: "active",
-      category: "wildfires",
-      from: "2026-05-01",
-      to: "2026-07-06",
-      sort: "newest",
-      search: "portugal",
-    });
-
-    expect(params.toString()).toContain("status=open");
-    expect(params.toString()).toContain("category=wildfires");
-    expect(params.toString()).toContain("start=2026-05-01");
-    expect(params.toString()).toContain("end=2026-07-06");
+  it.each(["newest", "oldest", "category", "title"] as const)("round trips a %s search", (sort) => {
+    const filters = {
+      ...createDefaultEventFilters(now), status: "active" as const, category: "snow",
+      from: "2026-01-01", to: "2026-02-01", sort, search: "50% & snow",
+    };
+    expect(parseEventSearchParams(stringifyEventSearchParams(filters, now), now)).toEqual(filters);
   });
 
   it("projects events for local favorites and compare state", () => {

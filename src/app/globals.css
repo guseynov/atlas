@@ -266,3 +266,24 @@ button:not(:disabled) {
     scroll-behavior: auto !important;
   }
 }
+
+/* Keep the attribution text clear of the appearance switch. */
+.event-map-shell .maplibregl-ctrl-top-right {
+  max-width: calc(100% - 13rem);
+}
+
+.event-map-shell .maplibregl-ctrl-attrib {
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .event-map-shell .maplibregl-ctrl-top-right:has(.maplibregl-compact-show) {
+    top: 5.25rem;
+    max-width: calc(100% - 1.5rem);
+  }
+
+  .event-map-shell .maplibregl-ctrl-attrib {
+    font-size: 0.6875rem;
+    line-height: 1rem;
+  }
+}

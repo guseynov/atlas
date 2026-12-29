@@ -20,7 +20,7 @@ export function normalizeEonetEvent(event: EonetEventRaw): NormalizedEonetEvent 
   const primaryCoordinate =
     latestGeometry?.longitude != null && latestGeometry?.latitude != null
       ? [latestGeometry.longitude, latestGeometry.latitude] as const
-      : getFirstCoordinate(geometries);
+      : null;
   const primaryCategory = categories[0] ?? null;
   const primarySource = sources[0] ?? null;
   const description = normalizeText(event.description);
@@ -51,6 +51,7 @@ export function normalizeEonetEvent(event: EonetEventRaw): NormalizedEonetEvent 
 }
 
 function normalizeGeometries(geometries: EonetGeometryRaw[]) {
+  const seen = new Set<string>();
   return geometries
     .map((geometry) => {
       const observedAt = parseDateOnly(geometry.date);
@@ -75,9 +76,11 @@ function normalizeGeometries(geometries: EonetGeometryRaw[]) {
         raw: geometry,
       };
     })
-    .filter((geometry, index, values) => (
-      values.findIndex((candidate) => candidate.coordinateHash === geometry.coordinateHash) === index
-    ));
+    .filter(({ coordinateHash }) => {
+      if (seen.has(coordinateHash)) return false;
+      seen.add(coordinateHash);
+      return true;
+    });
 }
 
 function normalizeCategory(category: EonetCategoryRaw) {
@@ -105,6 +108,7 @@ function buildSearchText(
   geometries: ReturnType<typeof normalizeGeometries>,
 ) {
   return [
+    event.id,
     event.title,
     event.description,
     ...categories.flatMap((category) => [category.id, category.title, category.description]),
@@ -143,18 +147,6 @@ function getFirstObservedAt(
     .sort((left, right) => left.getTime() - right.getTime())[0];
 
   return first ?? null;
-}
-
-function getFirstCoordinate(
-  geometries: ReturnType<typeof normalizeGeometries>,
-) {
-  const geometry = geometries.find(
-    (value) => value.longitude != null && value.latitude != null,
-  );
-
-  return geometry?.longitude != null && geometry?.latitude != null
-    ? [geometry.longitude, geometry.latitude] as const
-    : null;
 }
 
 function parseDateOnly(value: string | null | undefined) {

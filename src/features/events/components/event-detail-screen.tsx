@@ -1,5 +1,6 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import type { Route } from "next";
@@ -20,6 +21,8 @@ import { getEventSourceDisplayName } from "@/features/events/event-display";
 import { useFavorites } from "@/features/favorites/favorites-context";
 import { EventCategoryIcon } from "./event-category-icon";
 
+const subscribe = () => () => {};
+
 export function EventDetailScreen({
   eventId,
   initialEvent,
@@ -31,7 +34,8 @@ export function EventDetailScreen({
   const { toggleCompare, isSelected } = useCompare();
   const query = useQuery({
     queryKey: ["event", eventId],
-    queryFn: () => fetchEventById(eventId),
+    queryFn: ({ signal }) => fetchEventById(eventId, signal),
+    staleTime: 300_000,
     initialData: initialEvent,
   });
 
@@ -39,7 +43,8 @@ export function EventDetailScreen({
   const saved = isFavorite(event.id);
   const compared = isSelected(event.id);
   const savedEvent = toFavoriteEvent(event);
-  const observations = event.geometries.slice(-12).reverse();
+  const observations = event.geometries.slice(0, 12);
+  const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
 
   return (
     <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-8 px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
@@ -89,7 +94,7 @@ export function EventDetailScreen({
           <h2 id="record-profile-heading" className="text-lg font-semibold text-foreground">Record profile</h2>
           <dl className="mt-4 grid border-l border-t border-border sm:grid-cols-2">
             <Metric label="Latest observed · UTC" value={formatEventDateTime(event.latestDate)} />
-            <Metric label="Latest observed · local" value={formatEventDateLocal(event.latestDate)} />
+            <Metric label="Latest observed · local" value={hydrated ? formatEventDateLocal(event.latestDate) : "…"} />
             <Metric label="Feed closure" value={event.closedAt ? formatEventDateTime(event.closedAt) : "Not marked closed"} />
             <Metric label="Coordinates" value={event.coordinateLabel ?? "Unavailable"} />
             <Metric label="Primary source" value={getEventSourceDisplayName(event.sourceLabel)} />
@@ -106,11 +111,11 @@ export function EventDetailScreen({
             {event.sources.length === 0 ? (
               <p className="border-b border-border py-4 text-sm text-muted-foreground">No external links are included.</p>
             ) : (
-              event.sources.map((source) => {
+              event.sources.map((source, index) => {
                 const label = source.title ?? getEventSourceDisplayName(source.id);
                 return source.url ? (
                   <a
-                    key={`${source.id}-${source.url}`}
+                    key={`${source.id}-${index}`}
                     href={source.url}
                     target="_blank"
                     rel="noreferrer"

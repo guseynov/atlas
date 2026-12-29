@@ -1,7 +1,7 @@
-import { formatISO, subDays } from "date-fns";
+import { dateOnly, isCalendarDate, shiftDate } from "@/lib/calendar";
 import type { Event, FavoriteEvent } from "./event-schemas";
 
-export const EVENT_PAGE_SIZE = 1000;
+export const EVENT_PAGE_SIZE = 250;
 export const DEFAULT_TIMELINE_DAYS = 90;
 export const TIMELINE_DOMAIN_START = "2018-01-01";
 
@@ -15,7 +15,6 @@ export const EventSortOption = {
   Newest: "newest",
   Oldest: "oldest",
   Title: "title",
-  Severity: "severity",
   Category: "category",
 } as const;
 
@@ -34,6 +33,9 @@ export const eventCategoryOptions = [
   { value: "earthquakes", label: "Earthquakes" },
   { value: "landslides", label: "Landslides" },
   { value: "manmade", label: "Manmade" },
+  { value: "snow", label: "Snow" },
+  { value: "tempExtremes", label: "Temperature extremes" },
+  { value: "waterColor", label: "Water color" },
 ] as const;
 
 export type EventStatusFilterValue =
@@ -52,31 +54,14 @@ export type EventListQueryParams = {
 
 type EventListQueryInput = Partial<Record<keyof EventListQueryParams, string>>;
 
-const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+export const MAX_SEARCH_LENGTH = 200;
 
 export function createDefaultEventFilters(now = new Date()): EventListQueryParams {
   return {
     status: EventStatusFilter.All,
     category: "all",
-    from: toDateOnly(subDays(now, DEFAULT_TIMELINE_DAYS)),
-    to: toDateOnly(now),
-    sort: EventSortOption.Newest,
-    search: "",
-  };
-}
-
-export function createBaseEventFilters(
-  partial: Partial<Pick<EventListQueryParams, "status" | "category">> = {},
-  now = new Date(),
-): EventListQueryParams {
-  const defaults = createDefaultEventFilters(now);
-  const domain = getTimelineDomain(now);
-
-  return {
-    status: isEventStatusFilter(partial.status) ? partial.status : defaults.status,
-    category: partial.category?.trim() || defaults.category,
-    from: domain.min,
-    to: domain.max,
+    from: shiftDate(dateOnly(now), 1 - DEFAULT_TIMELINE_DAYS),
+    to: dateOnly(now),
     sort: EventSortOption.Newest,
     search: "",
   };
@@ -85,7 +70,7 @@ export function createBaseEventFilters(
 export function getTimelineDomain(now = new Date()) {
   return {
     min: TIMELINE_DOMAIN_START,
-    max: toDateOnly(now),
+    max: dateOnly(now),
   };
 }
 
@@ -96,8 +81,8 @@ export function normalizeEventDateRange(
 ) {
   const defaults = createDefaultEventFilters(now);
   const domain = getTimelineDomain(now);
-  const safeFrom = isDateOnlyString(from) ? from : defaults.from;
-  const safeTo = isDateOnlyString(to) ? to : defaults.to;
+  const safeFrom = isCalendarDate(from) ? from : defaults.from;
+  const safeTo = isCalendarDate(to) ? to : defaults.to;
   const ordered = safeFrom <= safeTo
     ? { from: safeFrom, to: safeTo }
     : { from: safeTo, to: safeFrom };
@@ -117,11 +102,11 @@ export function normalizeEventFilters(
 
   return {
     status: isEventStatusFilter(partial.status) ? partial.status : defaults.status,
-    category: partial.category?.trim() || defaults.category,
+    category: partial.category?.trim().slice(0, 80) || defaults.category,
     from: range.from,
     to: range.to,
     sort: isEventSortOption(partial.sort) ? partial.sort : defaults.sort,
-    search: partial.search?.trim() ?? "",
+    search: partial.search?.trim().slice(0, MAX_SEARCH_LENGTH) ?? "",
   };
 }
 
@@ -171,81 +156,12 @@ export function stringifyEventSearchParams(
   return params;
 }
 
-export function countActiveEventFilters(filters: EventListQueryParams) {
-  return getActiveEventFilterLabels(filters).length;
-}
-
-export function getActiveEventFilterLabels(filters: EventListQueryParams) {
-  const defaults = createDefaultEventFilters();
-  const labels: string[] = [];
-
-  if (filters.search) {
-    labels.push(`Search: ${filters.search}`);
-  }
-  if (filters.status !== defaults.status) {
-    labels.push(`Status: ${getEventStatusLabel(filters.status)}`);
-  }
-  if (filters.category !== defaults.category) {
-    labels.push(`Category: ${getEventCategoryLabel(filters.category)}`);
-  }
-  if (filters.from !== defaults.from || filters.to !== defaults.to) {
-    labels.push(`Dates: ${filters.from} to ${filters.to}`);
-  }
-  if (filters.sort !== defaults.sort) {
-    labels.push(`Sort: ${getEventSortLabel(filters.sort)}`);
-  }
-
-  return labels;
-}
-
-export function buildEonetQueryParams(filters: EventListQueryParams) {
-  const params = new URLSearchParams({
-    limit: String(EVENT_PAGE_SIZE),
-  });
-
-  if (filters.status === EventStatusFilter.Active) {
-    params.set("status", "open");
-  } else if (filters.status === EventStatusFilter.Closed) {
-    params.set("status", "closed");
-  } else {
-    params.set("status", "all");
-  }
-
-  if (filters.category !== "all") {
-    params.set("category", filters.category);
-  }
-
-  params.set("start", filters.from);
-  params.set("end", filters.to);
-
-  return params;
-}
-
-export function getEventCategoryLabel(category: string) {
-  return eventCategoryOptions.find((option) => option.value === category)?.label
-    ?? category;
-}
-
-export function getEventStatusLabel(status: EventStatusFilterValue) {
-  switch (status) {
-    case EventStatusFilter.Active:
-      return "Open";
-    case EventStatusFilter.Closed:
-      return "Closed";
-    case EventStatusFilter.All:
-    default:
-      return "All";
-  }
-}
-
 export function getEventSortLabel(sort: EventSortOptionValue) {
   switch (sort) {
     case EventSortOption.Oldest:
       return "Oldest first";
     case EventSortOption.Title:
       return "Title";
-    case EventSortOption.Severity:
-      return "Severity";
     case EventSortOption.Category:
       return "Category";
     case EventSortOption.Newest:
@@ -271,20 +187,12 @@ export function toFavoriteEvent(event: Event): FavoriteEvent {
   };
 }
 
-function toDateOnly(value: Date) {
-  return formatISO(value, { representation: "date" });
-}
-
 function isEventStatusFilter(value: string | undefined): value is EventStatusFilterValue {
   return eventStatusOptions.includes((value ?? "") as EventStatusFilterValue);
 }
 
 function isEventSortOption(value: string | undefined): value is EventSortOptionValue {
   return eventSortOptions.includes((value ?? "") as EventSortOptionValue);
-}
-
-function isDateOnlyString(value: string | undefined): value is string {
-  return Boolean(value && DATE_ONLY_PATTERN.test(value));
 }
 
 function clampDateOnly(value: string, min: string, max: string) {

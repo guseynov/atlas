@@ -25,7 +25,7 @@ export const eventSourceSchema = z.object({
 });
 
 export const eventGeometrySchema = z.object({
-  date: z.string(),
+  date: z.string().nullable(),
   type: z.string(),
   coordinates: coordinateNodeSchema.nullable(),
   magnitudeValue: z.number().nullable(),
@@ -42,7 +42,7 @@ export const eventSchema = z.object({
   categories: z.array(eventCategorySchema),
   sources: z.array(eventSourceSchema),
   geometries: z.array(eventGeometrySchema),
-  latestDate: z.string(),
+  latestDate: z.string().nullable(),
   latestGeometry: eventGeometrySchema.nullable(),
   primaryCoordinate: coordinatePairSchema.nullable(),
   coordinateLabel: optionalText,
@@ -53,21 +53,43 @@ export const eventSchema = z.object({
   categoryId: z.string(),
 });
 
+export const eventPointSchema = eventSchema.pick({
+  id: true,
+  title: true,
+  status: true,
+  latestDate: true,
+  categoryId: true,
+  categoryLabel: true,
+  sourceLabel: true,
+  primaryCoordinate: true,
+  coordinateLabel: true,
+});
+export type EventPoint = z.infer<typeof eventPointSchema>;
+
+export const pointBatchSchema = z.object({
+  results: z.array(eventPointSchema),
+  nextOffset: z.number().int().positive().nullable(),
+});
+
+export const syncStatusSchema = z.object({
+  lastSuccessfulSyncAt: z.string().nullable(),
+  isStale: z.boolean(),
+  errorCode: z.string().nullable(),
+  status: z.enum(["never", "running", "success", "failed", "partial"]),
+});
+
 export const eventListPageSchema = z.object({
   count: z.number(),
   page: z.number(),
   pageSize: z.number(),
   nextPage: z.number().nullable(),
   previousPage: z.number().nullable(),
-  results: z.array(eventSchema),
-  summary: z
-    .object({
-      count: z.number(),
-      mirrorCount: z.number(),
-      histogram: z.array(z.number()),
-      syncedAt: z.string().nullable(),
-    })
-    .optional(),
+  results: z.array(eventPointSchema),
+  summary: z.object({
+    mirrorCount: z.number(),
+    withoutCoordinates: z.number(),
+    sync: syncStatusSchema,
+  }).optional(),
 });
 
 export const favoriteEventSchema = z.object({
@@ -75,7 +97,7 @@ export const favoriteEventSchema = z.object({
   title: z.string(),
   description: optionalText,
   status: eventStatusSchema,
-  latestDate: z.string(),
+  latestDate: z.string().nullable(),
   categoryId: z.string(),
   categoryLabel: z.string(),
   sourceLabel: z.string(),
@@ -92,4 +114,3 @@ export type EventGeometry = z.infer<typeof eventGeometrySchema>;
 export type Event = z.infer<typeof eventSchema>;
 export type EventListPage = z.infer<typeof eventListPageSchema>;
 export type FavoriteEvent = z.infer<typeof favoriteEventSchema>;
-export type EventTimelineSummary = NonNullable<EventListPage["summary"]>;
