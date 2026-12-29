@@ -1,41 +1,7 @@
-import type maplibregl from "maplibre-gl";
 import type { EventPoint as Event } from "@/lib/api/event-schemas";
+import type maplibregl from "maplibre-gl";
 import { formatEventDateTime, getEventStatusLabel } from "@/lib/formatters";
 import { getViewportPadding } from "./map-camera";
-
-export function syncPersistentPopup(
-  map: maplibregl.Map,
-  events: Event[],
-  selectedEventId: string | null,
-  popup: maplibregl.Popup | null,
-) {
-  if (!popup || !selectedEventId) {
-    popup?.remove();
-    return;
-  }
-
-  const selectedEvent = events.find((event) => event.id === selectedEventId);
-
-  if (!selectedEvent?.primaryCoordinate) {
-    popup.remove();
-    return;
-  }
-
-  popup.options.padding = getPopupSafeAreaPadding(map.getContainer());
-
-  popup
-    .setOffset(getPopupOffset(18))
-    .setLngLat(selectedEvent.primaryCoordinate)
-    .setHTML(buildPopupHtml({
-      id: selectedEvent.id,
-      title: selectedEvent.title,
-      categoryLabel: selectedEvent.categoryLabel,
-      status: selectedEvent.status,
-      latestDate: selectedEvent.latestDate,
-      sourceLabel: selectedEvent.sourceLabel,
-    }))
-    .addTo(map);
-}
 
 export function getPopupOffset(
   distance: number,

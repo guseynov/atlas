@@ -20,7 +20,12 @@ export function formatEventDateOnly(dateUtc: string | null) {
 }
 
 export function formatEventRangeLabel(from: string, to: string) {
-  return `${formatEventDateOnly(from)} to ${formatEventDateOnly(to)}`;
+  if (from === to) return formatEventDateOnly(from);
+  if (from.slice(0, 7) === to.slice(0, 7)) {
+    return `${formatEventDateOnly(from).split(",")[0]} – ${Number(to.slice(8))}, ${to.slice(0, 4)}`;
+  }
+  const first = formatEventDateOnly(from);
+  return `${from.slice(0, 4) === to.slice(0, 4) ? first.split(",")[0] : first} – ${formatEventDateOnly(to)}`;
 }
 
 export function getEventStatusLabel(status: EventStatus) {
@@ -42,4 +47,9 @@ export function formatMagnitude(
   return magnitudeUnit
     ? `${magnitudeValue} ${magnitudeUnit}`
     : String(magnitudeValue);
+}
+
+
+export function eventCountLabel(count: number) {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? "event" : "events"}`;
 }

@@ -82,7 +82,7 @@ html {
 }
 
 body {
-  min-height: 100vh;
+  min-height: 100dvh;
   margin: 0;
   background-color: var(--background);
   color: var(--foreground);
@@ -98,7 +98,7 @@ a {
 button,
 input,
 select {
-  font: inherit;
+  font-family: inherit;
 }
 
 button:not(:disabled) {
@@ -186,17 +186,11 @@ button:not(:disabled) {
 }
 
 .event-map-shell .maplibregl-ctrl-bottom-left {
-  bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 4.75rem);
+  bottom: var(--map-overlay-bottom, 112px);
 }
 
 .event-map-shell .maplibregl-ctrl-bottom-left .maplibregl-ctrl {
   margin-left: var(--map-overlay-gutter);
-}
-
-@media (min-width: 64rem) {
-  .event-map-shell .maplibregl-ctrl-bottom-left {
-    bottom: var(--map-overlay-bottom, 170px);
-  }
 }
 
 .maplibregl-ctrl-group {
@@ -267,23 +261,217 @@ button:not(:disabled) {
   }
 }
 
-/* Keep the attribution text clear of the appearance switch. */
-.event-map-shell .maplibregl-ctrl-top-right {
-  max-width: calc(100% - 13rem);
+.explorer {
+  --gap: clamp(16px, 1.45vw, 24px);
+  --floor: max(36px, env(safe-area-inset-bottom));
+  --rail: clamp(340px, 28vw, 408px);
+  --chart: clamp(3.5rem, 12dvh, 8rem);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: calc(100dvh - 3.5rem);
+  background: var(--background);
 }
-
+.map-surface {
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--panel-strong);
+  box-shadow: 0 3px 14px #02080633;
+}
+.explore-tools {
+  position: absolute;
+  inset: var(--gap) auto auto var(--gap);
+  display: flex;
+  gap: 10px;
+  z-index: 20;
+  max-width: calc(100% - var(--gap) * 3 - var(--rail));
+}
+.map-tool, .sheet-handle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding-inline: 14px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.map-tool:has(svg:only-child) { width: 46px; }
+.map-tool:hover, .sheet-handle:hover { color: var(--brand-strong); }
+.explore-sheet {
+  position: absolute;
+  z-index: 15;
+  top: var(--gap);
+  right: var(--gap);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: calc(100% - var(--gap) * 2 - var(--floor) - 60px);
+}
+.explore-sheet:not([data-snap=peek]) {
+  width: var(--rail);
+  background: var(--panel);
+}
+@media (min-width: 1024px) {
+.explore-sheet:not([data-snap=peek])[data-preview=false] {
+  bottom: calc(var(--gap) + var(--floor) + 60px);
+}
+.explorer[data-expanded=true] .explore-sheet {
+  max-height: calc(100% - var(--gap) * 2 - var(--floor) - var(--chart) - 116px);
+}
+}
+.explore-sheet:not([data-snap=peek]) > .sheet-handle { display: none; }
+.explore-sheet > aside { min-height: 0; }
+.explore-timeline {
+  position: absolute;
+  z-index: 16;
+  bottom: var(--floor);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 12px;
+  width: min(635px, calc(100% - var(--gap) * 2));
+}
+.explore-timeline[data-expanded=true] {
+  width: calc(100% - var(--gap) * 2);
+  padding: 14px 20px;
+}
+.area-prompt {
+  position: absolute;
+  pointer-events: none;
+  bottom: var(--map-overlay-bottom);
+  z-index: 10;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.explorer[data-open=true] .area-prompt {
+  left: calc((100% - var(--rail)) / 2);
+}
+.esri-credit {
+  position: absolute;
+  left: var(--gap);
+  bottom: 5px;
+  padding: 3px 6px;
+  background: #040b09cc;
+  border-radius: 5px;
+  font-size: 11px;
+}
+.event-map-shell .maplibregl-ctrl-bottom-right {
+  max-width: calc(100% - 132px);
+}
 .event-map-shell .maplibregl-ctrl-attrib {
   max-width: 100%;
+  line-height: 16px;
+  font-size: 11px;
+  margin: 0 var(--gap) 4px 0;
+}
+.explorer[data-fullscreen=true] {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  z-index: 60;
+}
+.explorer[data-fullscreen=true] .maplibregl-ctrl-bottom-left,
+.explorer[data-fullscreen=true] .maplibregl-popup {
+  display: none;
 }
 
-@media (max-width: 640px) {
-  .event-map-shell .maplibregl-ctrl-top-right:has(.maplibregl-compact-show) {
-    top: 5.25rem;
-    max-width: calc(100% - 1.5rem);
+@media (max-width: 1023px) {
+  .explorer { --gap: 10px; --floor: calc(34px + env(safe-area-inset-bottom)); }
+  .explore-tools { gap: 6px; max-width: calc(100% - var(--gap) * 2); }
+  .map-tool { padding-inline: 10px; }
+  .explore-sheet {
+    top: auto;
+    inset-inline: var(--gap);
+    bottom: var(--floor);
+    transition: height .2s ease;
   }
+  .explore-sheet[data-snap=peek] {
+    max-width: 112px;
+    right: auto;
+    height: 54px;
+    z-index: 17;
+  }
+  .explore-sheet .sheet-handle { touch-action: none; min-height: 100%; }
+  .explore-sheet[data-snap=peek] .sheet-handle {
+    padding-inline: 7px;
+    line-height: 16px;
+  }
+  .explore-sheet:not([data-snap=peek]) > .sheet-handle {
+    display: flex;
+    min-height: 32px;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted-foreground);
+  }
+  .explore-sheet:not([data-snap=peek]) {
+    width: auto;
+    max-height: calc(100% - 72px - var(--floor));
+    height: 47%;
+  }
+  .explore-sheet[data-snap=full] { height: calc(100% - 72px - var(--floor)); }
+  .explorer[data-open=true] .explore-timeline { display: none; }
+  .explore-timeline {
+    left: auto;
+    right: var(--gap);
+    transform: none;
+    width: calc(100% - 162px);
+    padding-inline: 5px;
+  }
+  .explore-timeline[data-expanded=true] { padding: 10px; bottom: calc(var(--floor) + 62px); }
+  .explorer[data-open=true] .maplibregl-ctrl-bottom-left { margin-bottom: 24px; }
+  .explorer[data-snap=full] .maplibregl-ctrl-bottom-left,
+  .explorer[data-snap=full] .area-prompt { display: none; }
+  .explorer[data-open=true] .area-prompt { left: 50%; }
+  .event-map-shell .maplibregl-ctrl-attrib.maplibregl-compact { margin-bottom: calc(3px + env(safe-area-inset-bottom)); }
+  .esri-credit { bottom: calc(5px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 767px) {
+  .map-tool, .map-tool:has(svg:only-child) { width: 42px; padding-inline: 0; }
+  .explore-tools { width: calc(100% - var(--gap) * 2); }
+  .explore-tools > div:first-child { flex: 1; }
+  .explore-tools > div:first-child > div:first-child { flex: 1; }
+  .explore-tools input { font-size: 16px; padding-left: 30px; }
+  .explore-tools input::placeholder { font-size: 13px; }
+  .explore-sheet[data-snap=peek] > button { font-size: 13px; gap: 5px; }
+  .explore-timeline { width: calc(100% - 140px); }
+  .explore-timeline[data-expanded=false] .timeline-presets { display: none; }
+  .explore-timeline[data-expanded=false] > div { gap: 0; }
+  .explore-timeline[data-expanded=false] .timeline-date { font-size: 12px; }
+  .explore-timeline[data-expanded=false] .timeline-date span { white-space: normal; line-height: 15px; text-align: left; }
+}
+@media (max-height: 600px) and (min-width: 1024px) {
+  .explorer { --gap: 10px; --floor: 32px; }
+  .explore-timeline[data-expanded=true] { padding-block: 6px; }
+}
 
-  .event-map-shell .maplibregl-ctrl-attrib {
-    font-size: 0.6875rem;
-    line-height: 1rem;
+.event-map-shell .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) {
+  z-index: 21;
+}
+@media (min-width: 1280px) {
+  .explorer { --rail: clamp(380px, 30vw, 464px); }
+  .explore-tools .map-tool, .sheet-handle, .explore-tools input { font-size: 16px; }
+  .explore-tools .map-tool { gap: 11px; padding-inline: 16px; }
+  .explore-timeline[data-expanded=true] { padding: 18px 24px; }
+  .explore-timeline[data-expanded=true] h2 { font-size: 21px; }
+  .explore-timeline[data-expanded=true] button[aria-pressed] { font-size: 14px; min-width: 48px; }
+  .explore-timeline[data-expanded=true] .timeline-date { font-size: 16px; }
+  .explorer[data-expanded=true] .explore-sheet {
+    max-height: calc(100% - var(--gap) * 2 - var(--floor) - var(--chart) - 126px);
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .explore-sheet { transition: none; }
+}
+
+
+@media (max-width: 360px) {
+  .explore-timeline[data-expanded=false]:has([aria-label="Stop playback"]) .timeline-date span {
+    font-size: 11px;
+    line-height: 12px;
+  }
+}
+@media (max-height: 480px) and (max-width: 1023px) {
+  .explore-timeline[data-expanded=true] { max-height: calc(100% - 170px); overflow-y: auto; }
+  .explorer[data-expanded=true] .area-prompt { display: none; }
 }

@@ -44,6 +44,7 @@ describe("EventSidePanel virtualization", () => {
         onChangeFilters={vi.fn()}
         onResetFilters={vi.fn()}
         onViewOnMap={vi.fn()}
+        onClose={vi.fn()}
       />,
     );
 
@@ -75,6 +76,7 @@ describe("EventSidePanel virtualization", () => {
         onChangeFilters={vi.fn()}
         onResetFilters={vi.fn()}
         onViewOnMap={vi.fn()}
+        onClose={vi.fn()}
       />,
     );
 
@@ -105,6 +107,7 @@ describe("EventSidePanel virtualization", () => {
         onChangeFilters={vi.fn()}
         onResetFilters={vi.fn()}
         onViewOnMap={vi.fn()}
+        onClose={vi.fn()}
       />,
     );
 
@@ -117,7 +120,7 @@ describe("EventSidePanel virtualization", () => {
     ).toHaveClass("min-w-0", "flex-1", "truncate");
   });
 
-  it("requires a category before mounting event rows", () => {
+  it("shows matching events across categories", () => {
     const events = [createEvent(1), createEvent(2)];
 
     renderWithProviders(
@@ -130,6 +133,7 @@ describe("EventSidePanel virtualization", () => {
         onChangeFilters={vi.fn()}
         onResetFilters={vi.fn()}
         onViewOnMap={vi.fn()}
+        onClose={vi.fn()}
       />,
     );
 
@@ -137,17 +141,7 @@ describe("EventSidePanel virtualization", () => {
 
     expect(panel).toHaveClass("overflow-y-auto");
     expect(panel).toHaveAttribute("tabindex", "0");
-    expect(screen.getByRole("heading", { name: "Browse by category" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Wildfires" }).querySelector(".lucide-flame"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Human-caused" }).querySelector(".lucide-factory"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("🔥")).not.toBeInTheDocument();
-    expect(screen.getByText("Choose what to explore")).toBeInTheDocument();
-    expect(screen.getByLabelText("Event search")).toBeDisabled();
-    expect(screen.queryByRole("button", { name: /select virtual event/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", {name: /select virtual event/i})).toHaveLength(2);
   });
 
   it("does not report an empty mirror when only the current view has no matches", () => {
@@ -164,6 +158,7 @@ describe("EventSidePanel virtualization", () => {
         onChangeFilters={vi.fn()}
         onResetFilters={vi.fn()}
         onViewOnMap={vi.fn()}
+        onClose={vi.fn()}
       />,
     );
 
@@ -186,6 +181,7 @@ describe("EventSidePanel virtualization", () => {
         onChangeFilters={vi.fn()}
         onResetFilters={vi.fn()}
         onViewOnMap={vi.fn()}
+        onClose={vi.fn()}
       />,
     );
 
@@ -205,6 +201,7 @@ describe("EventSidePanel virtualization", () => {
         onChangeFilters={vi.fn()}
         onResetFilters={vi.fn()}
         onViewOnMap={vi.fn()}
+        onClose={vi.fn()}
       />,
     );
 

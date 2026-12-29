@@ -168,13 +168,14 @@ const baseEvent: Event = {
 };
 const defaultFitScopeToken = Symbol("test-map-scope");
 
-function MapHarness() {
+function MapHarness({mode}: {mode?: "hybrid" | "atlas"}) {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ id: string; token: number } | null>(null);
   const events = [{ ...baseEvent }];
 
   return (
     <EventsMap
+      mode={mode}
       events={events}
       selectedEventId={selectedEventId}
       fitScopeToken={defaultFitScopeToken}
@@ -218,7 +219,7 @@ describe("EventsMap", () => {
     vi.restoreAllMocks();
   });
 
-  it("keeps the map mounted and stages an area search when selecting a point", async () => {
+  it("keeps the map mounted without duplicating the selected event panel", async () => {
     render(<MapHarness />);
 
     expect(maplibreMock.mapInstances).toHaveLength(1);
@@ -258,22 +259,7 @@ describe("EventsMap", () => {
       );
     });
 
-    await waitFor(() => {
-      expect(
-        maplibreMock.popupInstances.some((popup) => popup.addTo.mock.calls.length > 0),
-      ).toBe(true);
-    });
-
-    expect(maplibreMock.popupInstances).toHaveLength(1);
-    expect(maplibreMock.popupInstances[0].setHTML).toHaveBeenLastCalledWith(
-      expect.stringContaining(baseEvent.title),
-    );
-    expect(maplibreMock.popupInstances[0].setHTML).toHaveBeenLastCalledWith(
-      expect.stringContaining("Open in feed"),
-    );
-    expect(maplibreMock.popupInstances[0].setHTML).toHaveBeenLastCalledWith(
-      expect.stringContaining(`/events/${baseEvent.id}`),
-    );
+    expect(maplibreMock.popupInstances[0].addTo).not.toHaveBeenCalled();
     expect(maplibreMock.popupInstances[0].options).toEqual(
       expect.objectContaining({
         offset: expect.objectContaining({
@@ -285,14 +271,6 @@ describe("EventsMap", () => {
         padding: expect.objectContaining({ bottom: 170 }),
       }),
     );
-    expect(maplibreMock.popupInstances[0].setOffset).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        bottom: [0, -18],
-        "bottom-right": [0, -18],
-        right: [-18, 0],
-      }),
-    );
-
     expect(source?.setData).toHaveBeenCalledTimes(1);
     expect(maplibreMock.mapInstances).toHaveLength(1);
     expect(map.panBy).not.toHaveBeenCalled();
@@ -303,10 +281,10 @@ describe("EventsMap", () => {
       map.trigger("moveend");
     });
 
-    expect(screen.getByRole("button", { name: "Search in this area" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Search in this area" })).not.toBeInTheDocument();
   });
 
-  it("restores the clicked event after a hover preview ends", async () => {
+  it("removes the temporary hover popup without covering the selected point", async () => {
     render(<MapHarness />);
     const map = maplibreMock.mapInstances[0];
 
@@ -318,12 +296,6 @@ describe("EventsMap", () => {
     });
 
     const popup = maplibreMock.popupInstances[0];
-
-    await waitFor(() => {
-      expect(popup.setHTML).toHaveBeenLastCalledWith(
-        expect.stringContaining(baseEvent.title),
-      );
-    });
 
     act(() => {
       map.triggerLayer("mouseenter", "events-points", {
@@ -358,17 +330,8 @@ describe("EventsMap", () => {
       map.triggerLayer("mouseleave", "events-points");
     });
 
-    await waitFor(() => {
-      expect(popup.setHTML).toHaveBeenLastCalledWith(
-        expect.stringContaining(baseEvent.title),
-      );
-    });
-    expect(popup.setOffset).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        bottom: [0, -18],
-        "bottom-right": [0, -18],
-      }),
-    );
+    popup.remove.mockClear();
+    await waitFor(() => expect(popup.remove).toHaveBeenCalled());
     expect(maplibreMock.popupInstances).toHaveLength(1);
   });
 
@@ -401,29 +364,20 @@ describe("EventsMap", () => {
   });
 
   it("starts in hybrid mode and can return to the atlas style", () => {
-    render(<MapHarness />);
+    const {rerender} = render(<MapHarness />);
     const map = maplibreMock.mapInstances[0];
 
     act(() => {
       map.trigger("load");
     });
 
-    const hybridButton = screen.getByRole("button", { name: "hybrid" });
-    const atlasButton = screen.getByRole("button", { name: "atlas" });
-
-    expect(hybridButton).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(hybridButton.querySelector(".lucide-satellite")).toBeInTheDocument();
-    expect(atlasButton.querySelector(".lucide-map")).toBeInTheDocument();
     expect(map.setLayoutProperty).toHaveBeenCalledWith(
       "atlas-imagery",
       "visibility",
       "visible",
     );
 
-    fireEvent.click(atlasButton);
+    rerender(<MapHarness mode="atlas" />);
 
     expect(map.setLayoutProperty).toHaveBeenLastCalledWith(
       "atlas-imagery",
@@ -603,7 +557,7 @@ describe("EventsMap", () => {
       name: "Search in this area",
     }).closest(".event-map-shell");
 
-    expect(mapShell).toHaveStyle({ "--map-overlay-bottom": "170px" });
+    expect(mapShell).toHaveStyle({ "--map-overlay-bottom": "160px" });
 
     timelineTop = 569;
     act(() => notifyResize());

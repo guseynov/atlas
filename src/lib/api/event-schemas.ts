@@ -114,3 +114,7 @@ export type EventGeometry = z.infer<typeof eventGeometrySchema>;
 export type Event = z.infer<typeof eventSchema>;
 export type EventListPage = z.infer<typeof eventListPageSchema>;
 export type FavoriteEvent = z.infer<typeof favoriteEventSchema>;
+
+export const timelineSchema = z.object({
+  buckets: z.array(z.object({ bucket: z.string(), count: z.number().int().nonnegative() })),
+});

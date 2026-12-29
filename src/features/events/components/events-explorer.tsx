@@ -1,22 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { CalendarDays, List, Map as MapIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { skipToken, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Minimize } from "lucide-react";
 import type { EventListPage, EventPoint } from "@/lib/api/event-schemas";
-import { fetchEventsPage, fetchRemainingPoints } from "@/lib/api/event-client";
+import { fetchEventById, fetchEventsPage, fetchRemainingPoints } from "@/lib/api/event-client";
 import { getTimelineDomain, type EventListQueryParams } from "@/lib/api/event-query-builder";
+import { ExplorerUpdate } from "@/components/site-header";
 import { RetryState } from "@/components/retry-state";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
+import { shiftDate } from "@/lib/calendar";
+import { ExploreToolbar } from "./event-filters";
+import { ExplorerSheet, type Snap } from "./explorer-sheet";
+import { EventPreview } from "./event-preview";
+import { observationTrack } from "./observation-track";
+import type { AtlasMapMode } from "../map-config";
 import { LazyEventsMap, MapBoundary } from "./map-boundary";
 import { EventSidePanel } from "./event-side-panel";
 import { TimelineRangeSlider } from "./timeline-range-slider";
@@ -41,16 +39,20 @@ type EventsExplorerProps = {
 
 export function EventsExplorer({ initialData, initialFilters, categories }: EventsExplorerProps) {
   const { filters, setFilters, resetFilters } = useEventFilters();
-  const [mobileView, setMobileView] = useState<"map" | "list">("map");
-  const [focusRequest, setFocusRequest] = useState<{
-    id: string;
-    token: number;
-    scopeToken: symbol;
-  } | null>(null);
-  const [searchedArea, setSearchedArea] = useState<{
-    scopeToken: symbol;
-    eventIds: string[];
-  } | null>(null);
+  const [mode, setMode] = useState<AtlasMapMode>("hybrid");
+  const [expanded, setExpanded] = useState(false);
+  const [snap, setSnap] = useState<Snap>("peek");
+  const [fullscreen, setFullscreen] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  const sequence = useRef(0);
+  const [focus, setFocus] = useState<{ id: string; token: number } | null>(null);
+  const [lastId, setLastId] = useState<string | null>(null);
+  const [area, setArea] = useState<Set<string> | null>(null);
+  const [day, setDay] = useState<string>();
+  const [playing, setPlaying] = useState(false);
+  const frame = day ? { ...filters, from: day, to: day } : filters;
+  // One camera scope for the entire playback. Daily frames only replace markers.
+  const mapScopeToken = useMemo(() => Symbol(JSON.stringify(filters)), [filters]);
   const timelineDomain = useMemo(() => {
     const domain = getTimelineDomain();
 
@@ -60,15 +62,15 @@ export function EventsExplorer({ initialData, initialFilters, categories }: Even
     };
   }, []);
   const rangeQuery = useInfiniteQuery({
-    queryKey: ["event-points", filters],
+    queryKey: ["event-points", frame],
     queryFn: async ({ pageParam, signal }): Promise<PointBatch> =>
       pageParam === 0
-        ? firstBatch(await fetchEventsPage(filters, 1, signal))
-        : fetchRemainingPoints(filters, pageParam, signal),
+        ? firstBatch(await fetchEventsPage(frame, 1, signal))
+        : fetchRemainingPoints(frame, pageParam, signal),
     initialPageParam: 0,
     getNextPageParam: (page) => page.nextOffset,
     initialData:
-      JSON.stringify(filters) === JSON.stringify(initialFilters)
+      JSON.stringify(frame) === JSON.stringify(initialFilters)
         ? { pages: [firstBatch(initialData)], pageParams: [0] }
         : undefined,
     staleTime: 300_000,
@@ -88,195 +90,211 @@ export function EventsExplorer({ initialData, initialFilters, categories }: Even
     return Array.from(byId.values());
   }, [rangeQuery.data]);
   const loading = isFetching || (hasNextPage && !isError);
-  const mapScopeToken = useMemo(() => Symbol(JSON.stringify(filters)), [filters]);
-  const activeFocusRequest = useMemo(
+  const total = page?.count ?? 0;
+  const results = area ? events.filter(({ id }) => area.has(id)) : events;
+  const count = area ? results.length : total;
+  const selected = focus ? events.find((event) => event.id === focus.id) : undefined;
+  const detail = useQuery({
+    queryKey: ["event", selected?.id],
+    queryFn: selected ? ({ signal }) => fetchEventById(selected.id, signal) : skipToken,
+    staleTime: 300_000,
+  });
+  const observations = useMemo(
     () =>
-      focusRequest?.scopeToken === mapScopeToken
-        ? { id: focusRequest.id, token: focusRequest.token }
-        : null,
-    [focusRequest, mapScopeToken],
+      detail.data?.geometries.filter(({ date }) => {
+        const utc = date?.slice(0, 10);
+        return utc && utc >= frame.from && utc <= frame.to;
+      }) ?? [],
+    [detail.data, frame.from, frame.to],
   );
-  const totalFilteredEvents = page?.count ?? 0;
-  const mirrorEventCount = page?.summary?.mirrorCount ?? 0;
-  const activeSelectedEventId = useMemo(
-    () =>
-      activeFocusRequest && events.some((event) => event.id === activeFocusRequest.id)
-        ? activeFocusRequest.id
-        : null,
-    [activeFocusRequest, events],
-  );
-  const searchedAreaEventIds = searchedArea?.scopeToken === mapScopeToken ? searchedArea.eventIds : null;
-  const searchedAreaEventIdSet = useMemo(
-    () => (searchedAreaEventIds ? new Set(searchedAreaEventIds) : null),
-    [searchedAreaEventIds],
-  );
-  const eventsInSearchedArea = useMemo(
-    () =>
-      searchedAreaEventIdSet ? events.filter((event) => searchedAreaEventIdSet.has(event.id)) : events,
-    [events, searchedAreaEventIdSet],
-  );
-  const handleSearchArea = useCallback(
-    (eventIds: string[]) => {
-      setSearchedArea((previousArea) => {
-        if (
-          previousArea?.scopeToken === mapScopeToken &&
-          previousArea.eventIds.length === eventIds.length &&
-          previousArea.eventIds.every((id, index) => id === eventIds[index])
-        ) {
-          return previousArea;
-        }
+  const track = useMemo(() => observationTrack(observations), [observations]);
 
-        return {
-          scopeToken: mapScopeToken,
-          eventIds,
-        };
-      });
-    },
-    [mapScopeToken],
-  );
+  useEffect(() => {
+    if (!playing || !day || loading || isError) return;
+    const timer = window.setTimeout(() => {
+      if (day < filters.to) setDay(shiftDate(day, 1));
+      else setPlaying(false);
+    }, 1100);
+    return () => window.clearTimeout(timer);
+  }, [playing, day, filters.to, loading, isError]);
 
-  const handleTimelineChange = (range: Pick<EventListQueryParams, "from" | "to">) => {
-    setFilters(range);
+  useEffect(() => {
+    const syncScreen = () => setFullscreen(document.fullscreenElement === root.current);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (fullscreen) setFullscreen(false);
+      else if (focus) setFocus(null);
+      else if (snap !== "peek") setSnap("peek");
+      else setExpanded(false);
+    };
+    document.addEventListener("fullscreenchange", syncScreen);
+    window.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("fullscreenchange", syncScreen);
+      window.removeEventListener("keydown", escape);
+    };
+  }, [fullscreen, focus, snap]);
+
+  const toggleFullscreen = () => {
+    if (fullscreen) {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      setFullscreen(false);
+    } else {
+      // CSS also covers browsers that do not offer the Fullscreen API.
+      setFullscreen(true);
+      void root.current?.requestFullscreen?.().catch(() => {});
+    }
   };
 
-  const selectAndCenterEvent = (id: string) => {
-    setFocusRequest((previousRequest) => ({
-      id,
-      token: (previousRequest?.token ?? 0) + 1,
-      scopeToken: mapScopeToken,
-    }));
+  const stop = () => {
+    setPlaying(false);
+    setDay(undefined);
+    setArea(null);
+    setFocus(null);
   };
-
-  const handleViewOnMap = (id: string) => {
-    selectAndCenterEvent(id);
-    setMobileView("map");
+  const play = () => {
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    setArea(null);
+    setFocus(null);
+    setSnap("peek");
+    setExpanded(true);
+    if (!day || day >= filters.to) setDay(filters.from);
+    setPlaying(true);
   };
-
-  if (rangeQuery.error && !rangeQuery.data) {
-    return (
-      <div className="mx-auto max-w-3xl px-4 py-16">
-        <RetryState
-          message="Could not load the Earth event feed."
-          onRetry={() => rangeQuery.refetch()}
-        />
-      </div>
-    );
-  }
+  const change = (patch: Partial<EventListQueryParams>) => {
+    stop();
+    setLastId(null);
+    if (patch.search) setSnap("half");
+    setFilters(patch);
+  };
+  const reset = () => {
+    stop();
+    setLastId(null);
+    resetFilters();
+  };
+  const open = (id: string) => {
+    setPlaying(false);
+    setFocus({ id, token: ++sequence.current });
+    setLastId(id);
+    setSnap("half");
+  };
+  const resize = (next: Snap) => {
+    if (next !== "peek") setPlaying(false);
+    if (next === "peek") setFocus(null);
+    setSnap(next);
+  };
+  const close = () => resize("peek");
+  const label = categories.find((item) => item.id === filters.category)?.title ?? "Events";
 
   return (
-    <section className="relative h-[calc(100dvh-3.5rem)] overflow-hidden bg-background">
+    <section
+      ref={root}
+      className="explorer"
+      data-fullscreen={fullscreen}
+      data-open={snap !== "peek"}
+      data-expanded={expanded}
+      data-snap={snap}
+    >
+      <ExplorerUpdate summary={page?.summary ?? initialData.summary} />
       <h1 className="sr-only">Explore Earth events</h1>
-      <div
-        className={cn(
-          "absolute inset-0 lg:right-[25rem]",
-          mobileView === "list" && "invisible lg:visible",
-        )}
-      >
-        <MapBoundary>
-          <LazyEventsMap
-            events={events}
-            selectedEventId={activeSelectedEventId}
-            focusRequest={activeFocusRequest}
-            fitScopeToken={mapScopeToken}
-            isLoading={loading}
-            onSelectEvent={selectAndCenterEvent}
-            onSearchArea={handleSearchArea}
-          />
-        </MapBoundary>
-      </div>
-      {rangeQuery.isFetchNextPageError && (
-        <Button
-          className="absolute top-3 left-1/2 z-30 -translate-x-1/2"
-          onClick={() => void fetchNextPage()}
-        >
-          Incomplete results · Retry
-        </Button>
-      )}
-
-      <div className="absolute bottom-4 left-[var(--map-overlay-gutter)] right-[26rem] z-20 hidden lg:block">
+      <MapBoundary>
+        <LazyEventsMap
+          events={events}
+          selectedEventId={selected?.id ?? null}
+          focusRequest={focus}
+          fitScopeToken={mapScopeToken}
+          isLoading={loading}
+          onSelectEvent={open}
+          track={track}
+          mode={mode}
+          fullscreen={fullscreen}
+          onSearchArea={(ids) => {
+            setPlaying(false);
+            setArea(new Set(ids));
+            setFocus(null);
+            setSnap("half");
+          }}
+        />
+      </MapBoundary>
+      <div className="explore-overlays" hidden={fullscreen}>
+        <ExploreToolbar
+          categories={categories}
+          filters={filters}
+          onChange={change}
+          onReset={reset}
+          mode={mode}
+          onMode={setMode}
+          onFullscreen={toggleFullscreen}
+        />
+        <ExplorerSheet snap={snap} onSnap={resize} count={count} preview={Boolean(selected)}>
+          {selected ? (
+            <EventPreview
+              key={selected.id}
+              point={selected}
+              record={detail.data}
+              observations={observations}
+              count={count}
+              failed={detail.isError}
+              onRetry={() => void detail.refetch()}
+              onClose={close}
+              onBack={() => setFocus(null)}
+            />
+          ) : (
+            <EventSidePanel
+              events={results}
+              filters={filters}
+              totalCount={total}
+              mirrorCount={page?.summary?.mirrorCount ?? 0}
+              selectedEventId={lastId}
+              isLoading={!page && isFetching}
+              summary={page?.summary}
+              onClearArea={() => setArea(null)}
+              isMapAreaFiltered={Boolean(area)}
+              onChangeFilters={change}
+              onResetFilters={reset}
+              onViewOnMap={open}
+              onClose={close}
+            />
+          )}
+        </ExplorerSheet>
         <TimelineRangeSlider
           domain={timelineDomain}
-          value={{ from: filters.from, to: filters.to }}
-          eventCount={totalFilteredEvents}
-          isPending={loading}
-          onChange={handleTimelineChange}
-        />
-      </div>
-
-      <div
-        className={cn(
-          "absolute inset-x-0 top-0 bottom-[calc(4rem_+_env(safe-area-inset-bottom))] z-20 bg-[var(--panel)] lg:bottom-0 lg:left-auto lg:w-[25rem] lg:border-l lg:border-border",
-          mobileView === "list" ? "block" : "hidden lg:block",
-        )}
-      >
-        <EventSidePanel
-          events={eventsInSearchedArea}
           filters={filters}
-          totalCount={totalFilteredEvents}
-          mirrorCount={mirrorEventCount}
-          selectedEventId={activeSelectedEventId}
-          isLoading={!page && isFetching}
-          categories={categories}
-          summary={page?.summary}
-          onClearArea={() => setSearchedArea(null)}
-          isMapAreaFiltered={searchedAreaEventIds !== null}
-          onChangeFilters={setFilters}
-          onResetFilters={resetFilters}
-          onViewOnMap={handleViewOnMap}
+          label={label}
+          value={{ from: filters.from, to: filters.to }}
+          onChange={change}
+          day={day}
+          playing={playing}
+          onPlay={play}
+          onStop={stop}
+          expanded={expanded}
+          onExpand={() => setExpanded(!expanded)}
         />
-      </div>
-
-      <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-border bg-[var(--panel-strong)] p-1 shadow-lg lg:hidden">
-        <Button
-          type="button"
-          variant={mobileView === "map" ? "default" : "ghost"}
-          size="sm"
-          aria-pressed={mobileView === "map"}
-          onClick={() => setMobileView("map")}
-        >
-          <MapIcon className="size-4" />
-          Map
-        </Button>
-        <Button
-          type="button"
-          variant={mobileView === "list" ? "default" : "ghost"}
-          size="sm"
-          aria-pressed={mobileView === "list"}
-          onClick={() => setMobileView("list")}
-        >
-          <List className="size-4" />
-          List
-          <span className="tabular-nums">
-            {(searchedAreaEventIds ? eventsInSearchedArea.length : totalFilteredEvents).toLocaleString(
-              "en-US",
+        {isError && (
+          <div className="absolute inset-x-3 top-24 z-30 mx-auto w-fit max-w-full rounded-lg bg-card p-3">
+            {rangeQuery.isFetchNextPageError ? (
+              <Button onClick={() => void fetchNextPage()}>Incomplete results · Retry</Button>
+            ) : (
+              <RetryState
+                message="Could not load the Earth event feed."
+                onRetry={() => void rangeQuery.refetch()}
+              />
             )}
-          </span>
-        </Button>
-        <Sheet>
-          <SheetTrigger asChild>
-            <Button type="button" variant="ghost" size="sm">
-              <CalendarDays className="size-4" />
-              Time
-            </Button>
-          </SheetTrigger>
-          <SheetContent
-            side="bottom"
-            className="gap-3 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
-          >
-            <SheetHeader className="px-1 pr-10">
-              <SheetTitle>Choose a date range</SheetTitle>
-              <SheetDescription>The map and results update when the range changes.</SheetDescription>
-            </SheetHeader>
-            <TimelineRangeSlider
-              domain={timelineDomain}
-              value={{ from: filters.from, to: filters.to }}
-              eventCount={totalFilteredEvents}
-              isPending={loading}
-              onChange={handleTimelineChange}
-            />
-          </SheetContent>
-        </Sheet>
+          </div>
+        )}
       </div>
+      {fullscreen && (
+        <button
+          className="map-surface map-tool absolute top-4 right-4 z-30"
+          aria-label="Exit full screen"
+          onClick={toggleFullscreen}
+        >
+          <Minimize className="size-5" />
+        </button>
+      )}
     </section>
   );
 }

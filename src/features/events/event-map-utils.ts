@@ -2,15 +2,18 @@ import type { EventPoint as Event } from "@/lib/api/event-schemas";
 
 export const EVENT_CATEGORY_COLORS: Record<string, string> = {
   wildfires: "#ff7a33",
-  severeStorms: "#8b5cf6",
+  severeStorms: "#bb9aff",
   floods: "#38bdf8",
-  volcanoes: "#ef4444",
+  volcanoes: "#ff5656",
   seaLakeIce: "#bfe5ff",
   drought: "#facc15",
   dustHaze: "#d9a15d",
   earthquakes: "#a78bfa",
   landslides: "#9a6c3c",
   manmade: "#94a3b8",
+  snow: "#bdd7ff",
+  tempExtremes: "#fb7185",
+  waterColor: "#2dd4bf",
   uncategorized: "#7f96b7",
 };
 

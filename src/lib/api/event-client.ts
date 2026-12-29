@@ -6,6 +6,7 @@ import {
 import { EventApiError } from "./errors";
 import {
   pointBatchSchema,
+  timelineSchema,
   eventListPageSchema,
   eventSchema,
 } from "./event-schemas";
@@ -47,4 +48,10 @@ export function fetchRemainingPoints(filters: EventListQueryParams, offset: numb
   const params = stringifyEventSearchParams(filters);
   params.set("offset", String(offset));
   return requestBrowserJson(`/points?${params}`, pointBatchSchema, signal);
+}
+
+export function fetchTimeline(filters: EventListQueryParams, bucket: "day" | "week" | "month", signal: AbortSignal) {
+  const params = stringifyEventSearchParams(filters);
+  params.set("bucket", bucket);
+  return requestBrowserJson(`/timeline?${params}`, timelineSchema, signal);
 }
