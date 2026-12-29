@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { FavoritesProvider } from "@/features/favorites/favorites-context";
@@ -5,8 +6,10 @@ import { CompareProvider } from "@/features/compare/compare-context";
 
 export function renderWithProviders(ui: ReactElement) {
   return render(
-    <FavoritesProvider>
-      <CompareProvider>{ui}</CompareProvider>
-    </FavoritesProvider>,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <FavoritesProvider>
+        <CompareProvider>{ui}</CompareProvider>
+      </FavoritesProvider>
+    </QueryClientProvider>,
   );
 }

@@ -9,11 +9,13 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { CalendarDays, ChevronDown } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { CalendarDays, ChevronDown, Pause, Play, Square } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { EventListQueryParams } from "@/lib/api/event-query-builder";
+import { binSize, TimelineHistogram } from "./timeline-histogram";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
-import { formatEventRangeLabel } from "@/lib/formatters";
+import { formatEventDateOnly, formatEventRangeLabel } from "@/lib/formatters";
 import { normalizeEventDateRange } from "@/lib/api/event-query-builder";
 
 type TimelineRangeSliderProps = {
@@ -25,16 +27,28 @@ type TimelineRangeSliderProps = {
     from: string;
     to: string;
   };
-  eventCount: number;
-  isPending?: boolean;
+  filters: EventListQueryParams;
+  label: string;
+  expanded: boolean;
+  onExpand: () => void;
+  day?: string;
+  playing: boolean;
+  onPlay: () => void;
+  onStop: () => void;
   onChange: (range: { from: string; to: string }) => void;
 };
 
 export function TimelineRangeSlider({
   domain,
   value,
-  eventCount,
-  isPending = false,
+  filters,
+  label,
+  expanded,
+  onExpand,
+  day,
+  playing,
+  onPlay,
+  onStop,
   onChange,
 }: TimelineRangeSliderProps) {
   const [previous, setPrevious] = useState(value);
@@ -43,7 +57,7 @@ export function TimelineRangeSlider({
     setPrevious(value);
     setLocalRange(value);
   }
-  const [datesExpanded, setDatesExpanded] = useState(false);
+
   const [activeHandle, setActiveHandle] = useState<"start" | "end" | null>(null);
   const sliderRef = useRef<HTMLDivElement | null>(null);
   const dragHandleRef = useRef<"start" | "end" | null>(null);
@@ -51,24 +65,19 @@ export function TimelineRangeSlider({
   useLayoutEffect(() => {
     localRangeRef.current = localRange;
   }, [localRange]);
-  const totalDays = Math.max(
-    1,
-    daysBetween(domain.from, domain.to),
-  );
+  const totalDays = Math.max(1, daysBetween(domain.from, domain.to));
   const startIndex = toIndex(localRange.from, domain.from, totalDays);
   const endIndex = toIndex(localRange.to, domain.from, totalDays);
   const viewport = getTimelineViewport(domain, value);
-  const viewportDays = Math.max(
-    1,
-    daysBetween(viewport.from, viewport.to),
-  );
+  const viewportDays = Math.max(1, daysBetween(viewport.from, viewport.to));
   const viewportStartIndex = toIndex(localRange.from, viewport.from, viewportDays);
   const viewportEndIndex = toIndex(localRange.to, viewport.from, viewportDays);
   const overlapThreshold = Math.max(2, Math.round(viewportDays * 0.008));
   const handlesOverlap = viewportEndIndex - viewportStartIndex <= overlapThreshold;
-  const startHandleTop = handlesOverlap ? 7 : 19;
+  const startHandleTop = handlesOverlap ? 8 : 19;
   const endHandleTop = handlesOverlap ? 27 : 19;
-  const rangeCollapsed = startIndex === endIndex;
+  const leftEdge = (viewportStartIndex / (viewportDays + 1)) * 100;
+  const rightEdge = ((viewportEndIndex + 1) / (viewportDays + 1)) * 100;
 
   const syncLocalRange = (range: { from: string; to: string }) => {
     const normalizedRange = normalizeEventDateRange(range.from, range.to);
@@ -82,10 +91,7 @@ export function TimelineRangeSlider({
   const ticks = useMemo(() => {
     return [0, 0.25, 0.5, 0.75, 1].map((ratio) => {
       const dayOffset = Math.round(viewportDays * ratio);
-      const tickDate = toDateFromIndex(
-        viewport.from,
-        Math.min(dayOffset, viewportDays),
-      );
+      const tickDate = toDateFromIndex(viewport.from, Math.min(dayOffset, viewportDays));
 
       return {
         label: formatTimelineTick(tickDate, viewportDays),
@@ -144,18 +150,13 @@ export function TimelineRangeSlider({
       return;
     }
 
-    const nextIndex = toIndexFromClientX(
-      clientX,
-      slider.getBoundingClientRect(),
-      viewportDays,
-    );
+    const nextIndex =
+      toIndexFromClientX(clientX, slider.getBoundingClientRect(), viewportDays + 1) -
+      (handle === "end" ? 1 : 0);
 
     if (handle === "start") {
       applyRangeUpdate({
-        from: toDateFromIndex(
-          viewport.from,
-          Math.min(nextIndex, viewportEndIndex),
-        ),
+        from: toDateFromIndex(viewport.from, clampNumber(nextIndex, 0, viewportEndIndex)),
         to: localRangeRef.current.to,
       });
 
@@ -164,17 +165,11 @@ export function TimelineRangeSlider({
 
     applyRangeUpdate({
       from: localRangeRef.current.from,
-      to: toDateFromIndex(
-        viewport.from,
-        Math.max(nextIndex, viewportStartIndex),
-      ),
+      to: toDateFromIndex(viewport.from, clampNumber(nextIndex, viewportStartIndex, viewportDays)),
     });
   };
 
-  const handlePointerDown = (
-    handle: "start" | "end",
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
+  const handlePointerDown = (handle: "start" | "end", event: ReactPointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     dragHandleRef.current = handle;
@@ -182,10 +177,7 @@ export function TimelineRangeSlider({
     updateHandleFromClientX(handle, event.clientX);
   };
 
-  const handlePointerMove = (
-    handle: "start" | "end",
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
+  const handlePointerMove = (handle: "start" | "end", event: ReactPointerEvent<HTMLButtonElement>) => {
     if (dragHandleRef.current !== handle) {
       return;
     }
@@ -201,10 +193,7 @@ export function TimelineRangeSlider({
     commitRangeUpdate();
   };
 
-  const handleKeyDown = (
-    handle: "start" | "end",
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-  ) => {
+  const handleKeyDown = (handle: "start" | "end", event: ReactKeyboardEvent<HTMLButtonElement>) => {
     const currentIndex = handle === "start" ? startIndex : endIndex;
     let nextIndex = currentIndex;
 
@@ -251,181 +240,193 @@ export function TimelineRangeSlider({
   };
 
   const isPresetActive = (days: number) => {
-    const presetFrom = toDateFromIndex(
-      domain.from,
-      Math.max(totalDays - days + 1, 0),
-    );
+    const presetFrom = toDateFromIndex(domain.from, Math.max(totalDays - days + 1, 0));
 
     return localRange.from === presetFrom && localRange.to === domain.to;
   };
 
+  const rangeLabel = formatEventRangeLabel(localRange.from, localRange.to);
   return (
     <section
       aria-label="Event timeline"
       data-map-overlay="timeline"
-      className="rounded-xl border border-border bg-[var(--panel-strong)] px-3 py-3 shadow-lg md:px-4"
+      className="map-surface explore-timeline"
+      data-expanded={expanded}
     >
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="flex min-w-0 items-center gap-2.5 text-sm text-foreground">
-          <CalendarDays className="size-4 shrink-0 text-[var(--brand)]" />
-          <span className="truncate tabular-nums font-medium">
-            {formatEventRangeLabel(localRange.from, localRange.to)}
-          </span>
-          <Badge className="hidden px-2 py-1 sm:inline-flex">
-            {eventCount.toLocaleString("en-US")} events
-          </Badge>
-          {isPending ? <span className="text-xs text-muted-foreground">Updating</span> : null}
-        </div>
-
-        <div className="ml-auto flex items-center gap-1">
-          <div className="flex overflow-hidden rounded-md border border-border">
-            {presets.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                aria-pressed={isPresetActive(preset.days)}
-                onClick={() =>
-                  commitExplicitRange({
-                    from: toDateFromIndex(domain.from, Math.max(totalDays - preset.days + 1, 0)),
-                    to: domain.to,
-                  })
-                }
-                className="h-9 min-w-10 border-r border-border px-2 text-xs font-semibold text-muted-foreground transition-colors last:border-r-0 hover:bg-secondary hover:text-foreground aria-pressed:bg-[var(--brand)] aria-pressed:text-primary-foreground"
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        {expanded && (
+          <h2 className="mr-2 hidden max-w-64 truncate border-r border-border pr-4 text-lg font-semibold lg:block">
+            {label} by {binSize(viewportDays + 1)}
+          </h2>
+        )}
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={playing ? "Pause playback" : "Play timeline"}
+          className="size-9 shrink-0 text-primary"
+          onClick={onPlay}
+        >
+          {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
+        </Button>
+        {day && (
           <Button
-            type="button"
             variant="ghost"
-            size="sm"
-            aria-expanded={datesExpanded}
-            onClick={() => setDatesExpanded((current) => !current)}
-            className="hidden sm:inline-flex"
+            size="icon"
+            className="size-9"
+            aria-label="Stop playback"
+            onClick={onStop}
           >
-            {datesExpanded ? "Hide dates" : "Expand dates"}
-            <ChevronDown className={datesExpanded ? "size-4 rotate-180" : "size-4"} />
+            <Square className="size-4" />
           </Button>
+        )}
+        <Popover>
+          <PopoverTrigger
+            className="timeline-date flex h-9 min-w-0 flex-1 items-center gap-2 text-sm tabular-nums hover:text-primary"
+            aria-label={`Choose dates: ${rangeLabel}`}
+          >
+            <CalendarDays className="hidden size-4 shrink-0 text-primary sm:block" />
+            <span className="truncate">{day ? formatEventDateOnly(day) : rangeLabel}</span>
+          </PopoverTrigger>
+          <PopoverContent collisionPadding={8} className="grid w-[min(18rem,90vw)] gap-3 p-3">
+            <label className="grid gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Start date</span>
+              <DatePicker
+                ariaLabel="Start date"
+                value={localRange.from}
+                min={domain.from}
+                max={localRange.to}
+                onChange={(nextValue) => {
+                  const nextRange = normalizeEventDateRange(nextValue, localRange.to);
+                  commitExplicitRange(nextRange);
+                }}
+              />
+            </label>
+            <label className="grid gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">End date</span>
+              <DatePicker
+                ariaLabel="End date"
+                value={localRange.to}
+                min={localRange.from}
+                max={domain.to}
+                onChange={(nextValue) => {
+                  const nextRange = normalizeEventDateRange(localRange.from, nextValue);
+                  commitExplicitRange(nextRange);
+                }}
+              />
+            </label>
+          </PopoverContent>
+        </Popover>
+        <div
+          className={`timeline-presets order-last w-full overflow-hidden rounded-md border border-border sm:order-none sm:flex sm:w-auto ${expanded ? "flex" : "hidden"}`}
+        >
+          {presets.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              aria-pressed={isPresetActive(preset.days)}
+              onClick={() =>
+                commitExplicitRange({
+                  from: toDateFromIndex(domain.from, Math.max(totalDays - preset.days + 1, 0)),
+                  to: domain.to,
+                })
+              }
+              className="h-9 min-w-10 flex-1 border-r border-border px-2 text-xs font-semibold text-muted-foreground transition-colors last:border-r-0 hover:bg-secondary hover:text-foreground aria-pressed:bg-[var(--brand)] aria-pressed:text-primary-foreground"
+            >
+              {preset.label}
+            </button>
+          ))}
         </div>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-9"
+          onClick={onExpand}
+          aria-expanded={expanded}
+          aria-label={expanded ? "Collapse timeline" : "Expand timeline"}
+        >
+          <ChevronDown className={expanded ? "size-5" : "size-5 rotate-180"} />
+        </Button>
       </div>
-
-      {datesExpanded ? (
-        <div className="mt-3 grid gap-3 border-t border-border pt-3 md:grid-cols-2">
-          <label className="grid gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">
-              Start date
-            </span>
-            <DatePicker
-              ariaLabel="Start date"
-              value={localRange.from}
-              min={domain.from}
-              max={localRange.to}
-              onChange={(nextValue) => {
-                const nextRange = normalizeEventDateRange(
-                  nextValue,
-                  localRange.to,
-                );
-                commitExplicitRange(nextRange);
-              }}
+      {expanded && (
+        <div className="mx-2 mt-3 sm:ml-10">
+          <div className="relative h-[clamp(3.5rem,12dvh,8rem)]">
+            <TimelineHistogram
+              filters={filters}
+              viewport={viewport}
+              selection={localRange}
+              day={day}
+              onSelect={commitExplicitRange}
             />
-          </label>
-          <label className="grid gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">
-              End date
-            </span>
-            <DatePicker
-              ariaLabel="End date"
-              value={localRange.to}
-              min={localRange.from}
-              max={domain.to}
-              onChange={(nextValue) => {
-                const nextRange = normalizeEventDateRange(
-                  localRange.from,
-                  nextValue,
-                );
-                commitExplicitRange(nextRange);
-              }}
-            />
-          </label>
-        </div>
-      ) : null}
-
-      <div ref={sliderRef} className="relative mt-2 pt-3">
-          <div className="absolute inset-x-0 top-[19px] h-1 rounded-full bg-[var(--surface-muted)]" />
-          <div
-            className="absolute top-[19px] h-1 rounded-full bg-[var(--brand)]"
-            style={{
-              left: rangeCollapsed
-                ? `calc(${(viewportStartIndex / viewportDays) * 100}% - 3px)`
-                : `${(viewportStartIndex / viewportDays) * 100}%`,
-              width: rangeCollapsed
-                ? "6px"
-                : `${((viewportEndIndex - viewportStartIndex) / viewportDays) * 100}%`,
-            }}
-          />
-          <button
-            type="button"
-            aria-label="Timeline start"
-            aria-valuemin={0}
-            aria-valuemax={endIndex}
-            aria-valuenow={startIndex}
-            aria-valuetext={localRange.from}
-            role="slider"
-            onPointerDown={(event) => handlePointerDown("start", event)}
-            onPointerMove={(event) => handlePointerMove("start", event)}
-            onPointerUp={handlePointerEnd}
-            onPointerCancel={handlePointerEnd}
-            onBlur={commitRangeUpdate}
-            onKeyDown={(event) => handleKeyDown("start", event)}
-            className="absolute h-8 w-8 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full"
-            style={{
-              left: `${(viewportStartIndex / viewportDays) * 100}%`,
-              top: `${startHandleTop}px`,
-              zIndex: activeHandle === "start" ? 4 : 3,
-            }}
-          >
-            <span className="absolute inset-[7px] rounded-full border border-[#eaf4ef] bg-[var(--brand)] shadow-[0_0_0_4px_#173b32]" />
-          </button>
-          <button
-            type="button"
-            aria-label="Timeline end"
-            aria-valuemin={startIndex}
-            aria-valuemax={totalDays}
-            aria-valuenow={endIndex}
-            aria-valuetext={localRange.to}
-            role="slider"
-            onPointerDown={(event) => handlePointerDown("end", event)}
-            onPointerMove={(event) => handlePointerMove("end", event)}
-            onPointerUp={handlePointerEnd}
-            onPointerCancel={handlePointerEnd}
-            onBlur={commitRangeUpdate}
-            onKeyDown={(event) => handleKeyDown("end", event)}
-            className="absolute h-8 w-8 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full"
-            style={{
-              left: `${(viewportEndIndex / viewportDays) * 100}%`,
-              top: `${endHandleTop}px`,
-              zIndex: activeHandle === "end" ? 4 : 2,
-            }}
-          >
-            <span className="absolute inset-[7px] rounded-full border border-[#eaf4ef] bg-[var(--brand)] shadow-[0_0_0_4px_#173b32]" />
-          </button>
-          <div className="mt-7 flex justify-between text-[0.65rem] tabular-nums text-muted-foreground">
-            {ticks.map((tick) => (
-              <span key={tick.offset}>{tick.label}</span>
-            ))}
           </div>
-      </div>
+          <div ref={sliderRef} className="pointer-events-none relative -mt-[19px] flow-root">
+            <div className="absolute inset-x-0 top-[19px] h-1 rounded-full bg-[var(--surface-muted)]" />
+            <div
+              className="absolute top-[19px] h-1 rounded-full bg-[var(--brand)]"
+              style={{
+                left: `${leftEdge}%`,
+                width: `${rightEdge - leftEdge}%`,
+              }}
+            />
+            <button
+              type="button"
+              aria-label="Timeline start"
+              aria-valuemin={0}
+              aria-valuemax={endIndex}
+              aria-valuenow={startIndex}
+              aria-valuetext={localRange.from}
+              role="slider"
+              onPointerDown={(event) => handlePointerDown("start", event)}
+              onPointerMove={(event) => handlePointerMove("start", event)}
+              onPointerUp={handlePointerEnd}
+              onPointerCancel={handlePointerEnd}
+              onBlur={commitRangeUpdate}
+              onKeyDown={(event) => handleKeyDown("start", event)}
+              className="pointer-events-auto absolute h-8 w-8 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full"
+              style={{
+                left: `${leftEdge}%`,
+                top: `${startHandleTop}px`,
+                zIndex: activeHandle === "start" ? 4 : 3,
+              }}
+            >
+              <span className="absolute inset-[9px] rounded-full border border-[#eaf4ef] bg-white shadow-sm" />
+            </button>
+            <button
+              type="button"
+              aria-label="Timeline end"
+              aria-valuemin={startIndex}
+              aria-valuemax={totalDays}
+              aria-valuenow={endIndex}
+              aria-valuetext={localRange.to}
+              role="slider"
+              onPointerDown={(event) => handlePointerDown("end", event)}
+              onPointerMove={(event) => handlePointerMove("end", event)}
+              onPointerUp={handlePointerEnd}
+              onPointerCancel={handlePointerEnd}
+              onBlur={commitRangeUpdate}
+              onKeyDown={(event) => handleKeyDown("end", event)}
+              className="pointer-events-auto absolute h-8 w-8 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full"
+              style={{
+                left: `${rightEdge}%`,
+                top: `${endHandleTop}px`,
+                zIndex: activeHandle === "end" ? 4 : 2,
+              }}
+            >
+              <span className="absolute inset-[9px] rounded-full border border-[#eaf4ef] bg-white shadow-sm" />
+            </button>
+            <div className="mt-8 flex justify-between text-[0.65rem] tabular-nums text-muted-foreground">
+              {ticks.map((tick) => (
+                <span key={tick.offset}>{tick.label}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
 
 function toIndex(value: string, domainFrom: string, totalDays: number) {
-  return clampNumber(
-    daysBetween(domainFrom, value),
-    0,
-    totalDays,
-  );
+  return clampNumber(daysBetween(domainFrom, value), 0, totalDays);
 }
 
 function toDateFromIndex(domainFrom: string, index: number) {
@@ -446,10 +447,7 @@ export function getTimelineViewport(
   domain: { from: string; to: string },
   value: { from: string; to: string },
 ) {
-  const domainDays = Math.max(
-    1,
-    daysBetween(domain.from, domain.to),
-  );
+  const domainDays = Math.max(1, daysBetween(domain.from, domain.to));
   const rangeStart = toIndex(value.from, domain.from, domainDays);
   const rangeEnd = toIndex(value.to, domain.from, domainDays);
   const rangeDays = Math.max(1, rangeEnd - rangeStart);
@@ -458,10 +456,7 @@ export function getTimelineViewport(
     return domain;
   }
 
-  const viewportDays = Math.min(
-    domainDays,
-    Math.max(28, rangeDays * 4),
-  );
+  const viewportDays = Math.min(domainDays, Math.max(28, rangeDays * 4));
   const paddingDays = viewportDays - rangeDays;
   let viewportStart = rangeStart - Math.round(paddingDays / 2);
   let viewportEnd = viewportStart + viewportDays;
@@ -489,7 +484,8 @@ function formatTimelineTick(value: string, viewportDays: number) {
 
   if (viewportDays > 400) return value.slice(0, 7);
   return date.toLocaleDateString("en-US", {
-    month: "short", timeZone: "UTC",
+    month: "short",
+    timeZone: "UTC",
     ...(viewportDays <= 45 ? { day: "numeric" } : { year: "numeric" }),
   });
 }

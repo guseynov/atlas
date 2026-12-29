@@ -3,7 +3,10 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import type { EventListPage } from "@/lib/api/event-schemas";
+import { formatEventDateTime } from "@/lib/formatters";
 import { Bookmark, GitCompareArrows, Info, Menu } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
@@ -51,14 +54,14 @@ export function SiteHeader() {
           className="flex shrink-0 items-center gap-2.5 rounded-md text-[var(--brand)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <BrandMark className="size-8" />
-          <span className="text-[0.96rem] font-semibold tracking-[-0.015em] text-foreground sm:text-base">
+          <span className="text-[0.96rem] font-semibold tracking-[-0.015em] text-foreground sm:text-base xl:text-lg">
             Earth Event Atlas
           </span>
         </Link>
 
         <nav
           aria-label="Primary"
-          className="hidden min-w-0 flex-1 justify-center md:flex"
+          className="hidden min-w-0 flex-1 justify-center md:flex lg:absolute lg:left-1/2 lg:-translate-x-1/2"
         >
           <ul className="flex h-full items-center gap-1">
             {navLinks.map((link) => {
@@ -76,7 +79,7 @@ export function SiteHeader() {
                     variant="ghost"
                     size="sm"
                     className={cn(
-                      "relative h-14 rounded-none border-x-0 border-t-0 px-3 text-sm font-medium",
+                      "relative h-14 rounded-none border-x-0 border-t-0 px-3 text-sm font-medium xl:text-base",
                       isActive(link.href)
                         ? "border-b-2 border-b-[var(--brand)] text-foreground"
                         : "border-b-2 border-b-transparent text-muted-foreground",
@@ -104,7 +107,7 @@ export function SiteHeader() {
           rel="noreferrer"
           className="ml-auto hidden items-center gap-2 text-xs text-muted-foreground transition-colors hover:text-foreground lg:flex"
         >
-          Data from NASA EONET
+          NASA EONET<span id="explore-update" />
         </a>
 
         <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
@@ -169,5 +172,22 @@ export function SiteHeader() {
         </Sheet>
       </div>
     </header>
+  );
+}
+
+// The explorer already receives sync metadata on page one. Reuse it in the
+// layout header without issuing a second request or persisting stale state.
+const subscribe = () => () => {};
+export function ExplorerUpdate({ summary }: { summary: EventListPage["summary"] }) {
+  const slot = useSyncExternalStore(subscribe, () => document.getElementById("explore-update"), () => null);
+  if (!slot || !summary) return null;
+  const { sync } = summary;
+  const stale = sync.isStale || Boolean(sync.errorCode);
+  const time = sync.lastSuccessfulSyncAt;
+  return createPortal(
+    <span className={stale ? "text-amber-300" : "text-foreground"}>
+      · {time ? `Updated ${formatEventDateTime(time).replace(/, \d{4} ·/, ",")}` : "Update time unavailable"}
+      {time && stale ? " (stale)" : ""}
+    </span>, slot,
   );
 }

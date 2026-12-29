@@ -1,6 +1,6 @@
 import {
   Activity,
-  CloudLightning,
+  Tornado,
   Droplets,
   Factory,
   Flame,
@@ -21,7 +21,7 @@ export function EventCategoryIcon({
     case "wildfires":
       return <Flame {...props} />;
     case "severeStorms":
-      return <CloudLightning {...props} />;
+      return <Tornado {...props} />;
     case "floods":
       return <Droplets {...props} />;
     case "volcanoes":
@@ -48,7 +48,7 @@ export function getEventCategoryIcon(categoryId: string) {
     case "wildfires":
       return Flame;
     case "severeStorms":
-      return CloudLightning;
+      return Tornado;
     case "floods":
       return Droplets;
     case "volcanoes":

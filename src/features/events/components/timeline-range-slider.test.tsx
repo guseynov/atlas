@@ -1,8 +1,18 @@
+import { createDefaultEventFilters } from "@/lib/api/event-query-builder";
 import { useState } from "react";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render";
 import { TimelineRangeSlider, getTimelineViewport } from "./timeline-range-slider";
+
+vi.mock("@/lib/api/event-client", () => ({
+  fetchTimeline: async () => ({ buckets: [] }),
+}));
+
+const controls = {
+  filters: createDefaultEventFilters(), label: "Events", expanded: true,
+  playing: false, onPlay: vi.fn(), onStop: vi.fn(), onExpand: vi.fn(),
+};
 
 const domain = {
   from: "2018-01-01",
@@ -30,7 +40,7 @@ describe("TimelineRangeSlider", () => {
         <TimelineRangeSlider
           domain={domain}
           value={value}
-          eventCount={44}
+          {...controls}
           onChange={setValue}
         />
       );
@@ -56,7 +66,7 @@ describe("TimelineRangeSlider", () => {
       <TimelineRangeSlider
         domain={domain}
         value={domain}
-        eventCount={44}
+        {...controls}
         onChange={onChange}
       />,
     );
@@ -64,8 +74,8 @@ describe("TimelineRangeSlider", () => {
     expect(screen.getByRole("slider", { name: "Timeline start" })).toHaveStyle({ left: "0%" });
     expect(screen.getByRole("slider", { name: "Timeline end" })).toHaveStyle({ left: "100%" });
     expect(
-      screen.queryByRole("button", { name: "Play timeline playback" }),
-    ).not.toBeInTheDocument();
+      screen.queryByRole("button", { name: "Play timeline" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("2018-01")).toBeInTheDocument();
   });
 
@@ -76,7 +86,7 @@ describe("TimelineRangeSlider", () => {
       <TimelineRangeSlider
         domain={domain}
         value={{ from: "2026-04-17", to: domain.to }}
-        eventCount={44}
+        {...controls}
         onChange={onChange}
       />,
     );

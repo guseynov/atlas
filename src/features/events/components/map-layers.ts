@@ -1,7 +1,8 @@
 import type maplibregl from "maplibre-gl";
 import type { AtlasMapMode } from "../map-config";
-import type { EventFeatureCollection } from "../event-map-utils";
+import { EVENT_CATEGORY_COLORS, type EventFeatureCollection } from "../event-map-utils";
 
+export const TRACK_SOURCE_ID = "observation-track";
 export const SOURCE_ID = "events-source";
 export const SELECTED_SOURCE_ID = "events-selected-source";
 export const CLUSTER_LAYER_ID = "events-clusters";
@@ -17,11 +18,15 @@ export function addEventLayers(
   map.setProjection({ type: "mercator" });
   applyMapMode(map, "hybrid");
 
+  // Min and max agree only for a single-category cluster.
+  const colors = Object.values(EVENT_CATEGORY_COLORS);
+  const colorIndex = ["index-of", ["get", "markerColor"], ["literal", colors]] as maplibregl.ExpressionSpecification;
   map.addSource(SOURCE_ID, {
     type: "geojson",
     data: features,
     cluster: true,
     clusterRadius: 40,
+    clusterProperties: { firstColor: ["min", colorIndex], lastColor: ["max", colorIndex] },
   });
 
   map.addSource(SELECTED_SOURCE_ID, {
@@ -35,7 +40,8 @@ export function addEventLayers(
     source: SOURCE_ID,
     filter: ["has", "point_count"],
     paint: {
-      "circle-color": "#66d4b1",
+      "circle-color": "#091410",
+      "circle-opacity": 0.92,
       "circle-radius": [
         "step",
         ["get", "point_count"],
@@ -45,8 +51,12 @@ export function addEventLayers(
         32,
         23,
       ],
-      "circle-stroke-width": 1,
-      "circle-stroke-color": "#d8e7e0",
+      "circle-stroke-width": 2,
+      "circle-stroke-color": [
+        "case", ["==", ["get", "firstColor"], ["get", "lastColor"]],
+        ["to-color", ["at", ["get", "firstColor"], ["literal", colors]]],
+        "#66d4b1",
+      ],
     },
   });
 
@@ -61,7 +71,7 @@ export function addEventLayers(
       "text-font": ["Open Sans Semibold"],
     },
     paint: {
-      "text-color": "#07110f",
+      "text-color": "#eaf4ef",
     },
   });
 
@@ -95,6 +105,29 @@ export function addEventLayers(
     },
   });
 
+  map.addSource(TRACK_SOURCE_ID, {
+    type: "geojson", data: { type: "FeatureCollection", features: [] },
+  });
+  map.addLayer({
+    id: "track-path", type: "line", source: TRACK_SOURCE_ID,
+    filter: ["==", ["geometry-type"], "LineString"],
+    paint: { "line-color": "#ffffff", "line-width": 2.5 },
+  });
+  map.addLayer({
+    id: "track-positions", type: "circle", source: TRACK_SOURCE_ID,
+    filter: ["==", ["geometry-type"], "Point"],
+    paint: { "circle-color": "#ffffff", "circle-radius": 5, "circle-stroke-width": 1, "circle-stroke-color": "#122521" },
+  });
+  map.addLayer({
+    id: "track-dates", type: "symbol", source: TRACK_SOURCE_ID,
+    filter: ["has", "label"],
+    layout: {
+      "text-field": ["get", "label"], "text-size": 13, "text-font": ["Open Sans Semibold"],
+      "text-offset": [0, 1.6], "text-padding": 16,
+    },
+    paint: { "text-color": "#fff", "text-halo-color": "#07110f", "text-halo-width": 1.5 },
+  });
+
   map.addLayer({
     id: SELECTED_GLOW_LAYER_ID,
     type: "circle",
@@ -113,7 +146,7 @@ export function addEventLayers(
     source: SELECTED_SOURCE_ID,
     paint: {
       "circle-radius": 11,
-      "circle-stroke-width": 2.4,
+      "circle-stroke-width": 4,
       "circle-stroke-color": ["get", "markerColor"],
       "circle-color": "rgba(0,0,0,0)",
     },
