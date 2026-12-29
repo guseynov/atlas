@@ -35,6 +35,12 @@ jobs:
       - run: npm run coverage
       - run: TZ=America/New_York npm run test:run && TZ=Asia/Tbilisi npm run test:run
       - run: ATLAS_TEST_DATABASE_URL="$DATABASE_URL" npm run test:integration
+      - name: Check reads before the mirror migration
+        run: |
+          psql "$DATABASE_URL" -c "CREATE DATABASE atlas_legacy"
+          export ATLAS_TEST_DATABASE_URL="postgresql://postgres:test@127.0.0.1:5432/atlas_legacy"
+          psql "$ATLAS_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/migrations/20260706123000_init/migration.sql
+          node --import tsx --test tests/pre-migration.test.ts
       - run: npm run build
       - run: npx playwright install --with-deps chromium --only-shell
       - run: |
